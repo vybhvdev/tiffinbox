@@ -14,10 +14,10 @@ const NAV = [
 ];
 
 export default function MainApp() {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, isDemo, logout } = useAuth();
   const [tab, setTab] = useState('home');
 
-  if (isAdmin) return <AdminDashboard />;
+  if (isAdmin && !isDemo) return <AdminDashboard />;
 
   const renderPage = () => {
     switch (tab) {
@@ -43,7 +43,16 @@ export default function MainApp() {
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20
           }}>🍱</div>
           <div>
-            <div style={{ fontWeight: 800, fontSize: 16, color: '#1f2937' }}>TiffinBox</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontWeight: 800, fontSize: 16, color: '#1f2937' }}>TiffinBox</span>
+              {isDemo && (
+                <span style={{
+                  fontSize: 10, fontWeight: 800, letterSpacing: 0.5,
+                  padding: '2px 7px', borderRadius: 999,
+                  background: '#fff7ed', color: '#ea580c', border: '1px solid #fed7aa'
+                }}>DEMO</span>
+              )}
+            </div>
             <div style={{ fontSize: 12, color: '#9ca3af' }}>Hi, {user?.name}!</div>
           </div>
         </div>

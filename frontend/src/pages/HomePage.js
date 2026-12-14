@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { getTodayMenu, pauseDate, getMySubscription } from '../services/api';
+import { getTodayMenu, pauseDate } from '../services/api';
 
 const PLAN_LABELS = { '20meals': '20 Meals Plan', '40meals': '40 Meals Plan', 'monthly': 'Monthly Plan' };
 
@@ -126,13 +126,13 @@ export default function HomePage() {
         {user?.subscription && (
           <button onClick={handlePause} disabled={pausing} style={{
             marginTop: 16, width: '100%', padding: '12px',
-            borderRadius: 14, fontWeight: 700, fontSize: 15, border: 'none',
+            borderRadius: 14, fontWeight: 700, fontSize: 15,
             background: isPaused ? 'linear-gradient(135deg, #16a34a, #15803d)' : '#fff7ed',
             color: isPaused ? 'white' : '#f97316',
             border: isPaused ? 'none' : '2px solid #fed7aa',
             cursor: pausing ? 'wait' : 'pointer', transition: 'all 0.2s'
           }}>
-            {pausing ? '⏳ Updating...' : isPaused ? '▶️ Resume Today&apos;s Delivery' : '⏸️ Pause Today&apos;s Delivery'}
+            {pausing ? '⏳ Updating...' : isPaused ? "▶️ Resume Today's Delivery" : "⏸️ Pause Today's Delivery"}
           </button>
         )}
       </div>

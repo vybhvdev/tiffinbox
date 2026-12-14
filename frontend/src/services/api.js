@@ -1,4 +1,14 @@
 import axios from 'axios';
+import {
+  isDemoUserSession,
+  getStoredDemoUser,
+  getDemoTodayMenu,
+  getDemoOrders,
+  toggleDemoPauseDate,
+  updateDemoUserProfile
+} from '../demo/demoData';
+
+const demoResponse = (data) => Promise.resolve({ data });
 
 const API = axios.create({
   baseURL: process.env.REACT_APP_API_URL || '/api'
@@ -18,6 +28,8 @@ API.interceptors.response.use(
     if (err.response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      localStorage.removeItem('isAdmin');
+      localStorage.removeItem('isDemo');
       window.location.href = '/';
     }
     return Promise.reject(err);
@@ -28,20 +40,42 @@ API.interceptors.response.use(
 export const register = (data) => API.post('/auth/register', data);
 export const login = (data) => API.post('/auth/login', data);
 export const adminLogin = (data) => API.post('/auth/admin-login', data);
-export const getMe = () => API.get('/auth/me');
+export const getMe = () =>
+  isDemoUserSession()
+    ? demoResponse({ success: true, user: getStoredDemoUser() })
+    : API.get('/auth/me');
 
 // Menu
-export const getTodayMenu = () => API.get('/menu/today');
+export const getTodayMenu = () =>
+  isDemoUserSession()
+    ? demoResponse({ success: true, menu: getDemoTodayMenu() })
+    : API.get('/menu/today');
 
 // Subscriptions
-export const getMySubscription = () => API.get('/subscriptions/my');
-export const pauseDate = (date) => API.post('/subscriptions/pause', { date });
+export const getMySubscription = () =>
+  isDemoUserSession()
+    ? demoResponse({
+        success: true,
+        subscription: { plan: '40meals', planName: '40 Meals', totalMeals: 40, mealsLeft: getStoredDemoUser().mealsLeft, status: 'active' }
+      })
+    : API.get('/subscriptions/my');
+
+export const pauseDate = (date) =>
+  isDemoUserSession()
+    ? demoResponse(toggleDemoPauseDate(date))
+    : API.post('/subscriptions/pause', { date });
 
 // Orders
-export const getMyOrders = () => API.get('/orders/my');
+export const getMyOrders = () =>
+  isDemoUserSession()
+    ? demoResponse({ success: true, orders: getDemoOrders() })
+    : API.get('/orders/my');
 
 // User
-export const updateProfile = (data) => API.put('/users/profile', data);
+export const updateProfile = (data) =>
+  isDemoUserSession()
+    ? demoResponse(updateDemoUserProfile(data))
+    : API.put('/users/profile', data);
 
 // Admin
 export const getAdminDashboard = () => API.get('/admin/dashboard');

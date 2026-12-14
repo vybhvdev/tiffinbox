@@ -8,8 +8,14 @@ export default function AuthPage() {
   const [adminPass, setAdminPass] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { login, register, adminLoginFn } = useAuth();
+  const { login, demoUserLogin, register, adminLoginFn } = useAuth();
   const navigate = useNavigate();
+
+  const handleDemoLogin = () => {
+    setError('');
+    demoUserLogin();
+    navigate('/');
+  };
 
   const handleChange = e => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -31,7 +37,11 @@ export default function AuthPage() {
         navigate('/');
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Something went wrong');
+      if (!err.response && mode !== 'admin') {
+        setError('Server is offline — click "Try User Demo" below to preview the app.');
+      } else {
+        setError(err.response?.data?.message || 'Something went wrong');
+      }
     }
     setLoading(false);
   };
@@ -131,9 +141,23 @@ export default function AuthPage() {
             )}
           </div>
 
-          {mode === 'login' && (
+          {mode !== 'admin' && (
             <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #f3f4f6' }}>
-              <button onClick={() => { setMode('admin'); setError(''); }} style={{
+              <button type="button" onClick={handleDemoLogin} style={{
+                width: '100%', padding: '12px', borderRadius: 14, background: '#fff7ed',
+                border: '2px solid #fed7aa', color: '#ea580c', fontWeight: 800, fontSize: 15
+              }}>
+                ✨ Try User Demo (No Login Needed)
+              </button>
+              <p style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', marginTop: 6 }}>
+                Explore today's menu, plans, orders &amp; profile with sample data
+              </p>
+            </div>
+          )}
+
+          {mode === 'login' && (
+            <div style={{ marginTop: 12 }}>
+              <button type="button" onClick={() => { setMode('admin'); setError(''); }} style={{
                 width: '100%', padding: '12px', borderRadius: 14, background: 'white',
                 border: '2px solid #f97316', color: '#f97316', fontWeight: 700, fontSize: 15
               }}>
