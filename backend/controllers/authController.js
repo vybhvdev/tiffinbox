@@ -7,6 +7,14 @@ const signToken = (id) => {
   });
 };
 
+const signAdminToken = (name) => {
+  return jwt.sign(
+    { isAdmin: true, name },
+    process.env.JWT_SECRET,
+    { expiresIn: '1d' }
+  );
+};
+
 exports.register = async (req, res) => {
   try {
     const { name, phone, password } = req.body;
@@ -40,17 +48,35 @@ exports.register = async (req, res) => {
 
 exports.login = async (req, res) => {
   try {
-    const { phone, password } = req.body;
-    if (!phone || !password) {
-      return res.status(400).json({ success: false, message: 'Please provide phone and password' });
+    const rawIdentifier = req.body.identifier ?? req.body.username ?? req.body.phone ?? '';
+    const identifier = String(rawIdentifier).trim();
+    const { password } = req.body;
+    if (!identifier || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide phone/username and password' });
     }
-    const user = await User.findOne({ phone }).select('+password');
+
+    const adminUsername = (process.env.ADMIN_USERNAME || 'admin').trim();
+    if (identifier.toLowerCase() === adminUsername.toLowerCase()) {
+      if (!process.env.ADMIN_PASSWORD || password !== process.env.ADMIN_PASSWORD) {
+        return res.status(401).json({ success: false, message: 'Invalid credentials' });
+      }
+      const token = signAdminToken(adminUsername);
+      return res.json({
+        success: true,
+        isAdmin: true,
+        token,
+        admin: { name: adminUsername, isAdmin: true }
+      });
+    }
+
+    const user = await User.findOne({ phone: identifier }).select('+password');
     if (!user || !(await user.comparePassword(password))) {
-      return res.status(401).json({ success: false, message: 'Invalid phone number or password' });
+      return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
     const token = signToken(user._id);
     res.json({
       success: true,
+      isAdmin: false,
       token,
       user: {
         id: user._id,
@@ -69,16 +95,16 @@ exports.login = async (req, res) => {
 
 exports.adminLogin = async (req, res) => {
   try {
-    const { password } = req.body;
-    if (password !== process.env.ADMIN_PASSWORD) {
+    const { username, password } = req.body;
+    const adminUsername = (process.env.ADMIN_USERNAME || 'admin').trim();
+    if (username && String(username).trim().toLowerCase() !== adminUsername.toLowerCase()) {
+      return res.status(401).json({ success: false, message: 'Invalid admin credentials' });
+    }
+    if (!process.env.ADMIN_PASSWORD || password !== process.env.ADMIN_PASSWORD) {
       return res.status(401).json({ success: false, message: 'Invalid admin password' });
     }
-    const token = jwt.sign(
-      { isAdmin: true, name: 'Admin' },
-      process.env.JWT_SECRET,
-      { expiresIn: '1d' }
-    );
-    res.json({ success: true, token, admin: { name: 'Admin', isAdmin: true } });
+    const token = signAdminToken(adminUsername);
+    res.json({ success: true, token, admin: { name: adminUsername, isAdmin: true } });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

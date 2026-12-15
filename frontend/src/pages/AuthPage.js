@@ -3,12 +3,11 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 
 export default function AuthPage() {
-  const [mode, setMode] = useState('login'); // login | signup | admin
+  const [mode, setMode] = useState('login'); // login | signup
   const [form, setForm] = useState({ name: '', phone: '', password: '' });
-  const [adminPass, setAdminPass] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { login, demoUserLogin, register, adminLoginFn } = useAuth();
+  const { login, demoUserLogin, register } = useAuth();
   const navigate = useNavigate();
 
   const handleDemoLogin = () => {
@@ -27,17 +26,14 @@ export default function AuthPage() {
       if (mode === 'login') {
         await login(form.phone, form.password);
         navigate('/');
-      } else if (mode === 'signup') {
+      } else {
         await register(form.name, form.phone, form.password);
         setMode('login');
         setForm({ name: '', phone: '', password: '' });
         showSuccess('Account created! Please log in.');
-      } else {
-        await adminLoginFn(adminPass);
-        navigate('/');
       }
     } catch (err) {
-      if (!err.response && mode !== 'admin') {
+      if (!err.response) {
         setError('Server is offline — click "Try User Demo" below to preview the app.');
       } else {
         setError(err.response?.data?.message || 'Something went wrong');
@@ -89,37 +85,38 @@ export default function AuthPage() {
           )}
 
           <h2 style={{ fontSize: 22, fontWeight: 800, color: '#1f2937', marginBottom: 24 }}>
-            {mode === 'login' ? 'Welcome Back!' : mode === 'signup' ? 'Create Account' : 'Admin Access'}
+            {mode === 'login' ? 'Welcome Back!' : 'Create Account'}
           </h2>
 
           <form onSubmit={handleSubmit}>
-            {mode === 'admin' ? (
+            {mode === 'signup' && (
               <div style={{ marginBottom: 16 }}>
-                <label style={labelStyle}>Admin Password</label>
-                <input type="password" value={adminPass} onChange={e => setAdminPass(e.target.value)}
-                  placeholder="Enter admin password" required style={inputStyle} />
+                <label style={labelStyle}>Full Name</label>
+                <input name="name" value={form.name} onChange={handleChange}
+                  placeholder="Enter your name" required style={inputStyle} />
               </div>
-            ) : (
-              <>
-                {mode === 'signup' && (
-                  <div style={{ marginBottom: 16 }}>
-                    <label style={labelStyle}>Full Name</label>
-                    <input name="name" value={form.name} onChange={handleChange}
-                      placeholder="Enter your name" required style={inputStyle} />
-                  </div>
-                )}
-                <div style={{ marginBottom: 16 }}>
-                  <label style={labelStyle}>Phone Number</label>
-                  <input name="phone" value={form.phone} onChange={handleChange}
-                    placeholder="Enter 10 digit number" pattern="[0-9]{10}" required style={inputStyle} />
-                </div>
-                <div style={{ marginBottom: 24 }}>
-                  <label style={labelStyle}>Password</label>
-                  <input type="password" name="password" value={form.password} onChange={handleChange}
-                    placeholder="Enter password" minLength="4" required style={inputStyle} />
-                </div>
-              </>
             )}
+            <div style={{ marginBottom: 16 }}>
+              <label style={labelStyle}>
+                {mode === 'login' ? 'Phone Number or Username' : 'Phone Number'}
+              </label>
+              <input
+                name="phone"
+                type={mode === 'signup' ? 'tel' : 'text'}
+                value={form.phone}
+                onChange={handleChange}
+                placeholder={mode === 'login' ? 'Enter 10 digit number or username' : 'Enter 10 digit number'}
+                pattern={mode === 'signup' ? '[0-9]{10}' : undefined}
+                autoComplete="username"
+                required
+                style={inputStyle}
+              />
+            </div>
+            <div style={{ marginBottom: 24 }}>
+              <label style={labelStyle}>Password</label>
+              <input type="password" name="password" value={form.password} onChange={handleChange}
+                placeholder="Enter password" minLength="4" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required style={inputStyle} />
+            </div>
 
             <button type="submit" disabled={loading} style={{
               width: '100%', padding: '14px', borderRadius: 14,
@@ -128,52 +125,28 @@ export default function AuthPage() {
               boxShadow: '0 4px 16px rgba(249,115,22,0.4)',
               opacity: loading ? 0.7 : 1, transition: 'all 0.2s'
             }}>
-              {loading ? '⏳ Please wait...' : mode === 'login' ? 'Sign In' : mode === 'signup' ? 'Create Account' : 'Login as Admin'}
+              {loading ? '⏳ Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
 
           <div style={{ marginTop: 20, textAlign: 'center' }}>
-            {mode !== 'admin' && (
-              <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}
-                style={{ color: '#f97316', fontWeight: 700, background: 'none', border: 'none', fontSize: 14 }}>
-                {mode === 'login' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}
-              </button>
-            )}
+            <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}
+              style={{ color: '#f97316', fontWeight: 700, background: 'none', border: 'none', fontSize: 14 }}>
+              {mode === 'login' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}
+            </button>
           </div>
 
-          {mode !== 'admin' && (
-            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #f3f4f6' }}>
-              <button type="button" onClick={handleDemoLogin} style={{
-                width: '100%', padding: '12px', borderRadius: 14, background: '#fff7ed',
-                border: '2px solid #fed7aa', color: '#ea580c', fontWeight: 800, fontSize: 15
-              }}>
-                ✨ Try User Demo (No Login Needed)
-              </button>
-              <p style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', marginTop: 6 }}>
-                Explore today's menu, plans, orders &amp; profile with sample data
-              </p>
-            </div>
-          )}
-
-          {mode === 'login' && (
-            <div style={{ marginTop: 12 }}>
-              <button type="button" onClick={() => { setMode('admin'); setError(''); }} style={{
-                width: '100%', padding: '12px', borderRadius: 14, background: 'white',
-                border: '2px solid #f97316', color: '#f97316', fontWeight: 700, fontSize: 15
-              }}>
-                🔐 Admin Login
-              </button>
-            </div>
-          )}
-
-          {mode === 'admin' && (
-            <div style={{ marginTop: 16, textAlign: 'center' }}>
-              <button onClick={() => { setMode('login'); setError(''); }}
-                style={{ color: '#6b7280', fontWeight: 600, background: 'none', border: 'none', fontSize: 14 }}>
-                ← Back to User Login
-              </button>
-            </div>
-          )}
+          <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #f3f4f6' }}>
+            <button type="button" onClick={handleDemoLogin} style={{
+              width: '100%', padding: '12px', borderRadius: 14, background: '#fff7ed',
+              border: '2px solid #fed7aa', color: '#ea580c', fontWeight: 800, fontSize: 15
+            }}>
+              ✨ Try User Demo (No Login Needed)
+            </button>
+            <p style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', marginTop: 6 }}>
+              Explore today's menu, plans, orders &amp; profile with sample data
+            </p>
+          </div>
         </div>
       </div>
     </div>

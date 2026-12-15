@@ -52,7 +52,7 @@ A full-stack mobile-first meal subscription web application. Users can view dail
 - Profile page with editable name & delivery address
 
 ### 🔐 Admin Panel (Backend-Authenticated)
-- Password-protected admin login (`ADMIN_PASSWORD` + signed JWT `isAdmin` claim)
+- Unified sign-in via the main login form (`ADMIN_USERNAME` + `ADMIN_PASSWORD` → signed JWT `isAdmin` claim)
 - Dashboard stats: total users, active subscribers, total orders, recent orders
 - Daily menu manager (create, update, and browse past menus)
 - User & subscription management (adjust remaining meals, activate/pause plans)
@@ -156,6 +156,7 @@ PORT=5000
 MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/tiffinbox?retryWrites=true&w=majority
 JWT_SECRET=your_super_secret_jwt_key_change_this_in_production
 JWT_EXPIRES_IN=7d
+ADMIN_USERNAME=admin
 ADMIN_PASSWORD=your_admin_password
 FRONTEND_URL=http://localhost:3000
 ADMIN_URL=http://localhost:3000
@@ -185,7 +186,7 @@ npm run dev:frontend
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
 | POST | `/api/auth/register` | Register a new user | Public |
-| POST | `/api/auth/login` | User login | Public |
+| POST | `/api/auth/login` | User or admin login (phone or `ADMIN_USERNAME`) | Public |
 | POST | `/api/auth/admin-login` | Admin login | Public |
 | GET | `/api/auth/me` | Get authenticated user | User |
 

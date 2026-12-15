@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { login as apiLogin, register as apiRegister, adminLogin as apiAdminLogin } from '../services/api';
+import { login as apiLogin, register as apiRegister } from '../services/api';
 import { createInitialDemoUser } from '../demo/demoData';
 
 const AuthContext = createContext(null);
@@ -41,17 +41,22 @@ export const AuthProvider = ({ children }) => {
     setLoading(false);
   }, []);
 
-  const login = async (phone, password) => {
-    const res = await apiLogin({ phone, password });
-    const { token, user } = res.data;
+  const login = async (identifier, password) => {
+    const res = await apiLogin({ phone: identifier, identifier, password });
+    const { token, isAdmin: adminFlag, admin, user: regularUser } = res.data;
+    const isAdminSession = Boolean(adminFlag || admin);
+    const sessionAccount = isAdminSession
+      ? (admin || { name: 'Admin', isAdmin: true })
+      : regularUser;
+
     localStorage.setItem('token', token);
-    localStorage.setItem('user', JSON.stringify(user));
-    localStorage.setItem('isAdmin', 'false');
+    localStorage.setItem('user', JSON.stringify(sessionAccount));
+    localStorage.setItem('isAdmin', isAdminSession ? 'true' : 'false');
     localStorage.setItem('isDemo', 'false');
-    setUser(user);
-    setIsAdmin(false);
+    setUser(sessionAccount);
+    setIsAdmin(isAdminSession);
     setIsDemo(false);
-    return user;
+    return sessionAccount;
   };
 
   const demoUserLogin = () => {
@@ -69,19 +74,6 @@ export const AuthProvider = ({ children }) => {
   const register = async (name, phone, password) => {
     const res = await apiRegister({ name, phone, password });
     return res.data;
-  };
-
-  const adminLoginFn = async (password) => {
-    const res = await apiAdminLogin({ password });
-    const { token, admin } = res.data;
-    localStorage.setItem('token', token);
-    localStorage.setItem('user', JSON.stringify(admin));
-    localStorage.setItem('isAdmin', 'true');
-    localStorage.setItem('isDemo', 'false');
-    setUser(admin);
-    setIsAdmin(true);
-    setIsDemo(false);
-    return admin;
   };
 
   const logout = () => {
@@ -103,7 +95,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAdmin, isDemo, loading, login, demoUserLogin, register, adminLoginFn, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, isAdmin, isDemo, loading, login, demoUserLogin, register, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
