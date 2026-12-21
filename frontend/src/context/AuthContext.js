@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { login as apiLogin, register as apiRegister } from '../services/api';
+import { login as apiLogin, register as apiRegister, getMe as apiGetMe } from '../services/api';
 import { createInitialDemoUser } from '../demo/demoData';
 
 const AuthContext = createContext(null);
@@ -27,6 +27,19 @@ export const AuthProvider = ({ children }) => {
         localStorage.removeItem('user');
         localStorage.removeItem('isAdmin');
         localStorage.removeItem('isDemo');
+      }
+      // Refresh the cached user from the server (real accounts only) so a
+      // plan activated after this device last synced shows correctly.
+      if (!savedAdmin && !savedDemo) {
+        apiGetMe()
+          .then((res) => {
+            const freshUser = res.data?.user;
+            if (freshUser) {
+              localStorage.setItem('user', JSON.stringify(freshUser));
+              setUser(freshUser);
+            }
+          })
+          .catch(() => { /* keep cached user; API may be offline */ });
       }
     } else if (wantsDemo) {
       const demoUser = createInitialDemoUser();

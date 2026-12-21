@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { createPaymentOrder, verifyPayment } from '../services/api';
+import { createPaymentOrder, verifyPayment, reconcilePayment } from '../services/api';
 
 const PLANS = [
   { id: '20meals', name: '20 Meals', meals: 20, price: 1999, perMeal: 100, popular: false },
@@ -34,6 +34,32 @@ export default function PlansPage() {
   const currentPlan = user?.subscription;
   // { planId, status: 'creating'|'verifying'|'paid'|'cancelled'|'error', message }
   const [payState, setPayState] = useState(null);
+
+  // If Razorpay captured a payment but the checkout success callback never
+  // reached us (UPI app-switch, closed tab, app reload), the backend can
+  // reconcile server-to-server and activate the plan. Check on mount and
+  // whenever the tab regains focus.
+  const checkReconcile = useCallback(async () => {
+    if (isDemo) return;
+    try {
+      const res = await reconcilePayment();
+      if (res.data?.activated && res.data.planData) {
+        updateUser({ subscription: res.data.plan, mealsLeft: res.data.planData.meals });
+        setPayState((prev) => prev?.status === 'paid' ? prev : {
+          planId: res.data.plan, status: 'paid',
+          message: 'Payment successful — your plan is now active!'
+        });
+      }
+    } catch {
+      // Silent: reconciliation is a background safety net, not user input.
+    }
+  }, [isDemo, updateUser]);
+
+  useEffect(() => {
+    checkReconcile();
+    window.addEventListener('focus', checkReconcile);
+    return () => window.removeEventListener('focus', checkReconcile);
+  }, [checkReconcile]);
 
   const handlePay = async (plan) => {
     if (isDemo) {
@@ -80,8 +106,21 @@ export default function PlansPage() {
             }
             updateUser({ subscription: plan.id, mealsLeft: plan.meals });
             setPayState({ planId: plan.id, status: 'paid', message: 'Payment successful — your plan is now active!' });
-          } catch {
-            setPayState({ planId: plan.id, status: 'error', message: 'Network error while verifying payment.' });
+          } catch (err) {
+            // Surface the backend's actual message, and fall back to
+            // server-side reconciliation in case verify was interrupted.
+            try {
+              const rec = await reconcilePayment(response.razorpay_order_id);
+              if (rec.data?.activated && rec.data.planData) {
+                updateUser({ subscription: rec.data.plan, mealsLeft: rec.data.planData.meals });
+                setPayState({ planId: plan.id, status: 'paid', message: 'Payment successful — your plan is now active!' });
+                return;
+              }
+            } catch { /* fall through to the error message below */ }
+            setPayState({
+              planId: plan.id, status: 'error',
+              message: err.response?.data?.message || 'Network error while verifying payment.'
+            });
           }
         },
         modal: {

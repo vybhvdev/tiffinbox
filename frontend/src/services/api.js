@@ -75,6 +75,8 @@ export const pauseDate = (date) =>
 // (the demo token would 401 and the interceptor would log the demo user out).
 export const createPaymentOrder = (plan) => API.post('/payments/create-order', { plan });
 export const verifyPayment = (data) => API.post('/payments/verify', data);
+export const reconcilePayment = (razorpay_order_id) =>
+  API.post('/payments/reconcile', razorpay_order_id ? { razorpay_order_id } : {});
 export const getMyPayments = () => API.get('/payments/my');
 
 // Orders
