@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
 import MainApp from './pages/MainApp';
+import { PricingPage, TermsPage, PrivacyPage, RefundPage, ContactPage } from './pages/LegalPages';
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -27,6 +28,11 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<PublicRoute><AuthPage /></PublicRoute>} />
+        <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/refund" element={<RefundPage />} />
+        <Route path="/contact" element={<ContactPage />} />
         <Route path="/*" element={<ProtectedRoute><MainApp /></ProtectedRoute>} />
       </Routes>
     </BrowserRouter>

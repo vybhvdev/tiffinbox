@@ -223,6 +223,11 @@ export default function PlansPage() {
           UPI, cards &amp; netbanking accepted. Your plan activates instantly after payment verification.
           Need help? Contact us on WhatsApp or call to place your order.
         </p>
+        <p style={{ fontSize: 12, marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
+          {[['/pricing', 'Pricing'], ['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/refund', 'Refund Policy'], ['/contact', 'Contact']].map(([to, label]) => (
+            <a key={to} href={to} style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>{label}</a>
+          ))}
+        </p>
       </div>
     </div>
   );

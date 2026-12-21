@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 export default function AuthPage() {
   const [mode, setMode] = useState('login'); // login | signup
@@ -147,6 +147,12 @@ export default function AuthPage() {
               Explore today's menu, plans, orders &amp; profile with sample data
             </p>
           </div>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', marginTop: 20 }}>
+          {[['/pricing', 'Pricing'], ['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/refund', 'Refund Policy'], ['/contact', 'Contact']].map(([to, label]) => (
+            <Link key={to} to={to} style={{ color: '#9ca3af', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>{label}</Link>
+          ))}
         </div>
       </div>
     </div>
