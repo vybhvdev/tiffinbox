@@ -10,10 +10,29 @@ const PLANS = {
   'monthly': { name: 'Monthly', meals: 60, price: 4999 }
 };
 
-const getRazorpay = () => new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET
-});
+const getRazorpay = () => {
+  const key_id = process.env.RAZORPAY_KEY_ID;
+  const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!key_id || !key_secret) {
+    const err = new Error('Razorpay credentials are not configured');
+    err.statusCode = 500;
+    throw err;
+  }
+  return new Razorpay({ key_id, key_secret });
+};
+
+const isValidSignature = (orderId, paymentId, signature) => {
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keySecret || !signature) return false;
+  const expected = crypto
+    .createHmac('sha256', keySecret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(String(signature), 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+};
 
 exports.createOrder = async (req, res) => {
   try {
@@ -49,36 +68,57 @@ exports.createOrder = async (req, res) => {
     });
   } catch (error) {
     console.error('Payment create error:', error);
-    res.status(500).json({ success: false, message: 'Failed to create payment order' });
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.error?.description || error.message || 'Failed to create payment order'
+    });
   }
 };
 
 exports.verifyPayment = async (req, res) => {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = req.body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
 
-    const body = razorpay_order_id + '|' + razorpay_payment_id;
-    const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-      .update(body.toString())
-      .digest('hex');
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ success: false, message: 'Missing required Razorpay verification fields' });
+    }
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(500).json({ success: false, message: 'Razorpay secret is not configured' });
+    }
 
-    if (expectedSignature !== razorpay_signature) {
+    // Plan comes from the stored Payment record (set at order creation),
+    // never from client input — otherwise a cheaper order could activate
+    // a pricier plan.
+    const payment = await Payment.findOne({ razorpayOrderId: razorpay_order_id });
+    if (!payment) {
+      return res.status(404).json({ success: false, message: 'Payment order not found' });
+    }
+    if (payment.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Payment order does not belong to this user' });
+    }
+    if (payment.status === 'paid') {
+      return res.json({ success: true, message: 'Payment already verified and subscription activated!' });
+    }
+
+    if (!isValidSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
+      await Payment.findByIdAndUpdate(payment._id, { status: 'failed' });
       return res.status(400).json({ success: false, message: 'Payment verification failed' });
     }
 
+    const plan = payment.plan;
+    const planData = PLANS[plan];
+    if (!planData) {
+      return res.status(400).json({ success: false, message: 'Invalid plan on payment order' });
+    }
+
     // Update payment record
-    await Payment.findOneAndUpdate(
-      { razorpayOrderId: razorpay_order_id },
-      {
-        razorpayPaymentId: razorpay_payment_id,
-        razorpaySignature: razorpay_signature,
-        status: 'paid'
-      }
-    );
+    await Payment.findByIdAndUpdate(payment._id, {
+      razorpayPaymentId: razorpay_payment_id,
+      razorpaySignature: razorpay_signature,
+      status: 'paid'
+    });
 
     // Activate subscription
-    const planData = PLANS[plan];
     await Subscription.updateMany(
       { user: req.user._id, status: 'active' },
       { status: 'completed' }

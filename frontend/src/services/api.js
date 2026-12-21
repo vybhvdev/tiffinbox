@@ -71,6 +71,12 @@ export const pauseDate = (date) =>
     ? demoResponse(toggleDemoPauseDate(date))
     : API.post('/subscriptions/pause', { date });
 
+// Payments (Razorpay) — real accounts only, never call in demo mode
+// (the demo token would 401 and the interceptor would log the demo user out).
+export const createPaymentOrder = (plan) => API.post('/payments/create-order', { plan });
+export const verifyPayment = (data) => API.post('/payments/verify', data);
+export const getMyPayments = () => API.get('/payments/my');
+
 // Orders
 export const getMyOrders = () =>
   isDemoUserSession()

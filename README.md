@@ -160,6 +160,8 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=your_admin_password
 FRONTEND_URL=http://localhost:3000
 ADMIN_URL=http://localhost:3000
+RAZORPAY_KEY_ID=rzp_test_your_key_id
+RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 ```
 
 ### 3. Run Development Servers
@@ -218,6 +220,21 @@ npm run dev:frontend
 | GET | `/api/subscriptions` | List all subscriptions | Admin |
 | POST | `/api/subscriptions/admin-activate` | Activate a plan for a user | Admin |
 | PUT | `/api/subscriptions/:id` | Update subscription meals/status | Admin |
+
+### Payments — Razorpay (`/api/payments`)
+
+Plans are priced server-side (`20meals` ₹1,999 · `40meals` ₹3,499 · `monthly` ₹4,999).
+Flow: `POST /create-order` → Razorpay Checkout (`checkout.js`) → `POST /verify`
+(HMAC-SHA256 signature check; plan is taken from the stored payment record, then
+the subscription is activated). The key id is returned by `create-order`, so no
+public env var is needed on the frontend.
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| POST | `/api/payments/create-order` | Create a Razorpay order for a plan | User |
+| POST | `/api/payments/verify` | Verify payment signature & activate plan | User |
+| GET | `/api/payments/my` | Current user's payments | User |
+| GET | `/api/payments` | List all payments | Admin |
 
 ### Orders & Admin (`/api/orders`, `/api/admin`)
 

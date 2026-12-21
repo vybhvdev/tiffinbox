@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { createPaymentOrder, verifyPayment } from '../services/api';
 
 const PLANS = [
   { id: '20meals', name: '20 Meals', meals: 20, price: 1999, perMeal: 100, popular: false },
@@ -9,9 +10,108 @@ const PLANS = [
 
 const FEATURES = ['Free delivery', 'Skip anytime', 'Pause option'];
 
+function loadCheckoutScript() {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function PlansPage() {
-  const { user } = useAuth();
+  const { user, isDemo, updateUser } = useAuth();
   const currentPlan = user?.subscription;
+  // { planId, status: 'creating'|'verifying'|'paid'|'cancelled'|'error', message }
+  const [payState, setPayState] = useState(null);
+
+  const handlePay = async (plan) => {
+    if (isDemo) {
+      setPayState({ planId: plan.id, status: 'error', message: 'Demo mode — log in with a real account to pay.' });
+      return;
+    }
+    setPayState({ planId: plan.id, status: 'creating' });
+    try {
+      const sdkReady = await loadCheckoutScript();
+      if (!sdkReady || !window.Razorpay) {
+        setPayState({ planId: plan.id, status: 'error', message: 'Unable to load Razorpay Checkout script. Please try again.' });
+        return;
+      }
+
+      const orderRes = await createPaymentOrder(plan.id);
+      const orderData = orderRes.data;
+      const key = orderData.key || process.env.REACT_APP_RAZORPAY_KEY_ID;
+      if (!orderData.success || !orderData.order?.id || !key) {
+        setPayState({ planId: plan.id, status: 'error', message: orderData.message || 'Failed to create payment order.' });
+        return;
+      }
+      const order = orderData.order;
+
+      const rzp = new window.Razorpay({
+        key,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'TiffinBox',
+        description: `${plan.name} Subscription`,
+        order_id: order.id,
+        prefill: { name: user?.name || '', contact: user?.phone || '' },
+        theme: { color: '#f97316' },
+        handler: async (response) => {
+          setPayState({ planId: plan.id, status: 'verifying' });
+          try {
+            const verifyRes = await verifyPayment({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature
+            });
+            if (!verifyRes.data.success) {
+              setPayState({ planId: plan.id, status: 'error', message: verifyRes.data.message || 'Payment signature verification failed.' });
+              return;
+            }
+            updateUser({ subscription: plan.id, mealsLeft: plan.meals });
+            setPayState({ planId: plan.id, status: 'paid', message: 'Payment successful — your plan is now active!' });
+          } catch {
+            setPayState({ planId: plan.id, status: 'error', message: 'Network error while verifying payment.' });
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPayState((prev) =>
+              prev?.status === 'creating'
+                ? { planId: plan.id, status: 'cancelled', message: 'Payment cancelled. You can retry whenever you are ready.' }
+                : prev
+            );
+          }
+        }
+      });
+
+      rzp.on('payment.failed', (response) => {
+        setPayState({
+          planId: plan.id,
+          status: 'error',
+          message: response?.error?.description || 'Payment failed in Razorpay Checkout. Please try again.'
+        });
+      });
+
+      rzp.open();
+    } catch (err) {
+      setPayState({
+        planId: plan.id,
+        status: 'error',
+        message: err.response?.data?.message || 'Something went wrong starting Razorpay Checkout.'
+      });
+    }
+  };
 
   return (
     <div className="animate-slide-up">
@@ -23,6 +123,8 @@ export default function PlansPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {PLANS.map(plan => {
           const isActive = currentPlan === plan.id;
+          const busy = payState?.planId === plan.id && (payState.status === 'creating' || payState.status === 'verifying');
+          const showMsg = payState?.planId === plan.id && payState.message;
           return (
             <div key={plan.id} style={{
               background: 'white', borderRadius: 20, padding: 20, position: 'relative',
@@ -76,9 +178,35 @@ export default function PlansPage() {
                 }}>
                   {isActive
                     ? `✓ Currently active — ${user?.mealsLeft} meals remaining`
-                    : '📞 Contact us or ask admin to activate this plan'}
+                    : 'Pay online and your plan activates instantly'}
                 </p>
               </div>
+
+              {!isActive && (
+                <button
+                  onClick={() => handlePay(plan)}
+                  disabled={busy}
+                  style={{
+                    width: '100%', marginTop: 12, padding: '13px 16px', borderRadius: 12, border: 'none',
+                    background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white',
+                    fontSize: 15, fontWeight: 800, cursor: busy ? 'not-allowed' : 'pointer',
+                    opacity: busy ? 0.6 : 1
+                  }}
+                >
+                  {busy
+                    ? (payState.status === 'verifying' ? 'Verifying payment…' : 'Starting checkout…')
+                    : `Pay ₹${plan.price.toLocaleString()} with Razorpay`}
+                </button>
+              )}
+
+              {showMsg && (
+                <p style={{
+                  marginTop: 10, fontSize: 13, fontWeight: 600, textAlign: 'center', lineHeight: 1.5,
+                  color: payState.status === 'paid' ? '#16a34a' : payState.status === 'cancelled' ? '#92400e' : '#dc2626'
+                }}>
+                  {payState.message}
+                </p>
+              )}
             </div>
           );
         })}
@@ -89,10 +217,11 @@ export default function PlansPage() {
         background: 'white', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', textAlign: 'center'
       }}>
         <p style={{ fontSize: 14, fontWeight: 700, color: '#1f2937', marginBottom: 4 }}>
-          📲 How to Subscribe
+          🔒 Secure Payments by Razorpay
         </p>
         <p style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.6 }}>
-          Contact us on WhatsApp or call us to place your order. Once payment is received, admin will activate your plan within minutes.
+          UPI, cards &amp; netbanking accepted. Your plan activates instantly after payment verification.
+          Need help? Contact us on WhatsApp or call to place your order.
         </p>
       </div>
     </div>

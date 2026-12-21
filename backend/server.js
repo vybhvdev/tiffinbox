@@ -21,6 +21,7 @@ app.use('/api/users', require('./routes/users'));
 app.use('/api/menu', require('./routes/menu'));
 app.use('/api/subscriptions', require('./routes/subscriptions'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/payments', require('./routes/payments'));
 app.use('/api/admin', require('./routes/admin'));
 
 // Health check
