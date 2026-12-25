@@ -2,6 +2,15 @@
  * Client-side sample data and local persistence for TiffinBox User Demo Mode.
  * Admin endpoints intentionally never use demo data.
  */
+import {
+  getISTDate,
+  toISODate,
+  isPausedOnDate,
+  isPastPauseCutoff,
+  normalizePausedDates,
+  removePausedDate,
+  PAUSE_CUTOFF_LABEL
+} from '../utils/istDate';
 
 export const createInitialDemoUser = () => ({
   _id: 'demo-user-001',
@@ -14,7 +23,7 @@ export const createInitialDemoUser = () => ({
 });
 
 export const getDemoTodayMenu = () => ({
-  date: new Date().toISOString().split('T')[0],
+  date: getISTDate(),
   mainDish: 'Paneer Butter Masala',
   sideDish: 'Dal Tadka',
   bread: 'Butter Roti (4 pcs)',
@@ -86,11 +95,24 @@ export const saveStoredDemoUser = (user) => {
 
 export const toggleDemoPauseDate = (date) => {
   const user = getStoredDemoUser();
-  const pausedDates = Array.isArray(user.pausedDates) ? user.pausedDates : [];
-  const isCurrentlyPaused = pausedDates.includes(date);
+  const today = getISTDate();
+  const target = toISODate(date) || today;
+  const pausedDates = normalizePausedDates(user.pausedDates || []);
+
+  // Mirror the backend rule: today's delivery can only be paused/resumed before 09:30 AM IST.
+  if (target === today && isPastPauseCutoff()) {
+    return {
+      success: false,
+      message: `Today's delivery cut-off (${PAUSE_CUTOFF_LABEL}) has passed. You can no longer pause or resume today's delivery.`,
+      isPaused: isPausedOnDate(pausedDates, today),
+      pausedDates
+    };
+  }
+
+  const isCurrentlyPaused = isPausedOnDate(pausedDates, target);
   const nextPausedDates = isCurrentlyPaused
-    ? pausedDates.filter(d => d !== date)
-    : [...pausedDates, date];
+    ? removePausedDate(pausedDates, target)
+    : [...pausedDates, target];
 
   saveStoredDemoUser({ ...user, pausedDates: nextPausedDates });
   return {
