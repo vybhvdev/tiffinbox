@@ -1,12 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { createPaymentOrder, verifyPayment, reconcilePayment } from '../services/api';
-
-const PLANS = [
-  { id: '20meals', name: '20 Meals', meals: 20, price: 1999, perMeal: 100, popular: false },
-  { id: '40meals', name: '40 Meals', meals: 40, price: 3499, perMeal: 87, popular: true },
-  { id: 'monthly', name: 'Monthly', meals: 60, price: 4999, perMeal: 83, popular: false }
-];
+import usePlans from '../hooks/usePlans';
 
 const FEATURES = ['Free delivery', 'Skip anytime', 'Pause option'];
 
@@ -32,6 +28,8 @@ function loadCheckoutScript() {
 export default function PlansPage() {
   const { user, isDemo, updateUser } = useAuth();
   const currentPlan = user?.subscription;
+  // Dynamic prices from GET /api/plans (falls back to hardcoded defaults in Demo Mode/offline).
+  const plans = usePlans();
   // { planId, status: 'creating'|'verifying'|'paid'|'cancelled'|'error', message }
   const [payState, setPayState] = useState(null);
 
@@ -160,7 +158,7 @@ export default function PlansPage() {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {PLANS.map(plan => {
+        {plans.map(plan => {
           const isActive = currentPlan === plan.id;
           const busy = payState?.planId === plan.id && (payState.status === 'creating' || payState.status === 'verifying');
           const showMsg = payState?.planId === plan.id && payState.message;
@@ -193,7 +191,7 @@ export default function PlansPage() {
                   <p style={{ color: '#9ca3af', fontSize: 14, marginTop: 2 }}>{plan.meals} meals</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <p style={{ fontSize: 26, fontWeight: 900, color: '#f97316' }}>₹{plan.price.toLocaleString()}</p>
+                  <p style={{ fontSize: 26, fontWeight: 900, color: '#f97316' }}>₹{plan.price.toLocaleString('en-IN')}</p>
                   <p style={{ fontSize: 13, color: '#9ca3af' }}>₹{plan.perMeal}/meal</p>
                 </div>
               </div>
@@ -234,7 +232,7 @@ export default function PlansPage() {
                 >
                   {busy
                     ? (payState.status === 'verifying' ? 'Verifying payment…' : 'Starting checkout…')
-                    : `Pay ₹${plan.price.toLocaleString()} with Razorpay`}
+                    : `Pay ₹${plan.price.toLocaleString('en-IN')} with Razorpay`}
                 </button>
               )}
 
@@ -264,7 +262,7 @@ export default function PlansPage() {
         </p>
         <p style={{ fontSize: 12, marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
           {[['/pricing', 'Pricing'], ['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/refund', 'Refund Policy'], ['/contact', 'Contact']].map(([to, label]) => (
-            <a key={to} href={to} style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>{label}</a>
+            <Link key={to} to={to} style={{ color: '#ea580c', fontWeight: 700, textDecoration: 'none' }}>{label}</Link>
           ))}
         </p>
       </div>
