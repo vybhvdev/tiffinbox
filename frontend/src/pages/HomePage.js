@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getTodayMenu, pauseDate } from '../services/api';
+import { getISTDate, isPausedOnDate, isPastPauseCutoff, PAUSE_CUTOFF_LABEL } from '../utils/istDate';
 
 const PLAN_LABELS = { '20meals': '20 Meals Plan', '40meals': '40 Meals Plan', 'monthly': 'Monthly Plan' };
 
@@ -9,10 +10,15 @@ export default function HomePage() {
   const [menu, setMenu] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pausing, setPausing] = useState(false);
+  const [pauseError, setPauseError] = useState('');
 
-  const today = new Date().toDateString();
-  const todayFormatted = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-  const isPaused = user?.pausedDates?.includes(today);
+  // Business dates are IST YYYY-MM-DD (matches backend utils/istDate.js).
+  const today = getISTDate();
+  const todayFormatted = new Date().toLocaleDateString('en-US', {
+    timeZone: 'Asia/Kolkata', weekday: 'long', month: 'short', day: 'numeric'
+  });
+  const isPaused = isPausedOnDate(user?.pausedDates, today);
+  const cutoffPassed = isPastPauseCutoff();
 
   useEffect(() => {
     getTodayMenu()
@@ -27,11 +33,20 @@ export default function HomePage() {
 
   const handlePause = async () => {
     setPausing(true);
+    setPauseError('');
     try {
       const res = await pauseDate(today);
+      if (res.data?.success === false) {
+        setPauseError(res.data.message || 'Could not update delivery status. Please try again.');
+        if (Array.isArray(res.data.pausedDates)) updateUser({ pausedDates: res.data.pausedDates });
+        return;
+      }
       updateUser({ pausedDates: res.data.pausedDates });
-    } catch (e) {}
-    setPausing(false);
+    } catch (e) {
+      setPauseError(e.response?.data?.message || 'Could not update delivery status. Please try again.');
+    } finally {
+      setPausing(false);
+    }
   };
 
   const menuItems = menu ? [
@@ -124,16 +139,36 @@ export default function HomePage() {
         </div>
 
         {user?.subscription && (
-          <button onClick={handlePause} disabled={pausing} style={{
-            marginTop: 16, width: '100%', padding: '12px',
-            borderRadius: 14, fontWeight: 700, fontSize: 15,
-            background: isPaused ? 'linear-gradient(135deg, #16a34a, #15803d)' : '#fff7ed',
-            color: isPaused ? 'white' : '#f97316',
-            border: isPaused ? 'none' : '2px solid #fed7aa',
-            cursor: pausing ? 'wait' : 'pointer', transition: 'all 0.2s'
-          }}>
-            {pausing ? '⏳ Updating...' : isPaused ? "▶️ Resume Today's Delivery" : "⏸️ Pause Today's Delivery"}
-          </button>
+          <>
+            <p style={{
+              marginTop: 14, fontSize: 12, fontWeight: 600, lineHeight: 1.5,
+              color: cutoffPassed ? '#b45309' : '#9ca3af'
+            }}>
+              ⏰ Today's delivery can be paused or resumed only before {PAUSE_CUTOFF_LABEL}.
+              {cutoffPassed ? " Today's cut-off has passed." : ''}
+            </p>
+
+            {pauseError && (
+              <div role="alert" style={{
+                marginTop: 10, padding: '10px 12px', borderRadius: 12,
+                background: '#fef2f2', border: '1px solid #fecaca',
+                color: '#b91c1c', fontSize: 13, fontWeight: 700, lineHeight: 1.5
+              }}>
+                {pauseError}
+              </div>
+            )}
+
+            <button onClick={handlePause} disabled={pausing} style={{
+              marginTop: 12, width: '100%', padding: '12px',
+              borderRadius: 14, fontWeight: 700, fontSize: 15,
+              background: isPaused ? 'linear-gradient(135deg, #16a34a, #15803d)' : '#fff7ed',
+              color: isPaused ? 'white' : '#f97316',
+              border: isPaused ? 'none' : '2px solid #fed7aa',
+              cursor: pausing ? 'wait' : 'pointer', transition: 'all 0.2s'
+            }}>
+              {pausing ? '⏳ Updating...' : isPaused ? "▶️ Resume Today's Delivery" : "⏸️ Pause Today's Delivery"}
+            </button>
+          </>
         )}
       </div>
     </div>
