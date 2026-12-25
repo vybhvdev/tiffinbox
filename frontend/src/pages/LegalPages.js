@@ -1,5 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import usePlans from '../hooks/usePlans';
+import { DEFAULT_PLANS, formatINR } from '../utils/plans';
 
 // Mirrors the legal/pricing pages on vivahkundali (jyotix) — same operator
 // details, adapted for TiffinBox meal subscriptions.
@@ -11,11 +13,8 @@ export const BUSINESS_LOCATION = 'Uttar Pradesh, India';
 export const SUPPORT_HOURS = 'Mon–Sat, 10:00 AM – 6:00 PM IST (Replies within 24–48 hrs)';
 export const LEGAL_LAST_UPDATED = '21 December 2026';
 
-export const PLANS = [
-  { id: '20meals', name: '20 Meals', meals: 20, price: 1999, perMeal: 100 },
-  { id: '40meals', name: '40 Meals', meals: 40, price: 3499, perMeal: 87 },
-  { id: 'monthly', name: 'Monthly', meals: 60, price: 4999, perMeal: 83 }
-];
+// Hardcoded fallback prices; live prices come from GET /api/plans (usePlans hook).
+export const PLANS = DEFAULT_PLANS.map(({ id, name, meals, price, perMeal }) => ({ id, name, meals, price, perMeal }));
 
 const pageStyle = {
   minHeight: '100vh', background: 'linear-gradient(135deg, #fef7f0 0%, #fef3c7 50%, #fff7ed 100%)',
@@ -92,18 +91,20 @@ function ContactCard() {
 }
 
 export function PricingPage() {
+  const plans = usePlans();
+  const priceOf = (id) => formatINR(plans.find((p) => p.id === id)?.price || 0);
   return (
     <LegalShell
       title="Pricing"
       subtitle="Simple, transparent pricing for homestyle tiffin subscriptions. You pay once per plan — meals are credited instantly after payment, with no auto-renewal and no hidden charges."
     >
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
-        {PLANS.map((plan) => (
+        {plans.map((plan) => (
           <div key={plan.id} style={{
             border: '2px solid #fed7aa', borderRadius: 20, padding: 20, background: '#fff7ed'
           }}>
             <h3 style={{ fontSize: 18, fontWeight: 800, color: '#1f2937', marginBottom: 4 }}>{plan.name}</h3>
-            <p style={{ fontSize: 30, fontWeight: 900, color: '#f97316' }}>₹{plan.price.toLocaleString('en-IN')}</p>
+            <p style={{ fontSize: 30, fontWeight: 900, color: '#f97316' }}>{formatINR(plan.price)}</p>
             <p style={pStyle}>{plan.meals} meals · ₹{plan.perMeal}/meal</p>
             <List items={['Free delivery', 'Skip anytime', 'Pause option', 'Daily homestyle menu']} />
           </div>
@@ -112,7 +113,7 @@ export function PricingPage() {
 
       <Section title="What you pay">
         <List items={[
-          <>20 Meals costs <strong>₹1,999</strong>, 40 Meals costs <strong>₹3,499</strong>, and the Monthly plan (60 meals) costs <strong>₹4,999</strong> — inclusive of applicable taxes.</>,
+          <>20 Meals costs <strong>{priceOf('20meals')}</strong>, 40 Meals costs <strong>{priceOf('40meals')}</strong>, and the Monthly plan (60 meals) costs <strong>{priceOf('monthly')}</strong> — inclusive of applicable taxes.</>,
           <>There is <strong>no subscription auto-renewal or recurring charge</strong>. Each plan is a one-time prepaid bundle of meals.</>,
           <>Payments are collected securely through <strong>Razorpay</strong> via UPI, credit/debit cards and netbanking. We never receive or store your full card or UPI credentials.</>,
           <>Your meals are credited to your account immediately after payment is verified. Track remaining meals, today's menu and order history in the app.</>
@@ -149,6 +150,8 @@ export function PricingPage() {
 }
 
 export function TermsPage() {
+  const plans = usePlans();
+  const priceOf = (id) => formatINR(plans.find((p) => p.id === id)?.price || 0);
   return (
     <LegalShell
       title="Terms & Conditions"
@@ -168,7 +171,7 @@ export function TermsPage() {
         <p style={pStyle}>{BRAND_NAME} provides:</p>
         <List items={[
           'Daily homestyle tiffin menus (main course, side dish, bread and extras) with delivery status tracking.',
-          'Meal subscription plans: 20 Meals (₹1,999), 40 Meals (₹3,499) and Monthly / 60 Meals (₹4,999).',
+          `Meal subscription plans: 20 Meals (${priceOf('20meals')}), 40 Meals (${priceOf('40meals')}) and Monthly / 60 Meals (${priceOf('monthly')}).`,
           'One-tap pause/resume of a day\'s delivery, order history and remaining-meals tracking in your account.',
           'An interactive user demo with sample data that does not require payment.'
         ]} />
@@ -335,10 +338,12 @@ export function PrivacyPage() {
 }
 
 export function RefundPage() {
+  const plans = usePlans();
+  const priceList = plans.map((p) => formatINR(p.price)).join(' / ');
   return (
     <LegalShell
       title="Refund & Cancellation Policy"
-      subtitle={`How cancellations, refunds and payment issues are handled for ${BRAND_NAME} meal subscription plans (₹1,999 / ₹3,499 / ₹4,999) paid via Razorpay.`}
+      subtitle={`How cancellations, refunds and payment issues are handled for ${BRAND_NAME} meal subscription plans (${priceList}) paid via Razorpay.`}
     >
       <Section title="1. Plans Are Prepaid Meal Bundles">
         <p style={pStyle}>
