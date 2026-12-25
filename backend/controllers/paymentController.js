@@ -3,12 +3,7 @@ const crypto = require('crypto');
 const Payment = require('../models/Payment');
 const User = require('../models/User');
 const Subscription = require('../models/Subscription');
-
-const PLANS = {
-  '20meals': { name: '20 Meals', meals: 20, price: 1999 },
-  '40meals': { name: '40 Meals', meals: 40, price: 3499 },
-  'monthly': { name: 'Monthly', meals: 60, price: 4999 }
-};
+const PlanConfig = require('../models/PlanConfig');
 
 const getRazorpay = () => {
   const key_id = process.env.RAZORPAY_KEY_ID;
@@ -21,6 +16,7 @@ const getRazorpay = () => {
   return new Razorpay({ key_id, key_secret });
 };
 
+// Checkout callback verification: HMAC-SHA256 of `${orderId}|${paymentId}` with the key secret.
 const isValidSignature = (orderId, paymentId, signature) => {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keySecret || !signature) return false;
@@ -34,10 +30,25 @@ const isValidSignature = (orderId, paymentId, signature) => {
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 };
 
+// Webhook verification: HMAC-SHA256 of the raw request body with RAZORPAY_WEBHOOK_SECRET.
+const isValidWebhookSignature = (rawBody, signature) => {
+  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!webhookSecret || !signature || !rawBody) return false;
+  const expected = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(rawBody)
+    .digest('hex');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(String(signature), 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+};
+
 exports.createOrder = async (req, res) => {
   try {
     const { plan } = req.body;
-    const planData = PLANS[plan];
+    const plans = await PlanConfig.getPlansMap();
+    const planData = plans[plan];
     if (!planData) {
       return res.status(400).json({ success: false, message: 'Invalid plan selected' });
     }
@@ -76,9 +87,10 @@ exports.createOrder = async (req, res) => {
 };
 
 // Marks a payment paid and activates its plan. Shared by signature
-// verification and by reconciliation (below) so both paths behave identically.
+// verification, reconciliation and the webhook so all paths behave identically.
 const activatePaidPayment = async (payment, razorpayPaymentId, razorpaySignature) => {
-  const planData = PLANS[payment.plan];
+  const plans = await PlanConfig.getPlansMap();
+  const planData = plans[payment.plan];
   if (!planData) {
     const err = new Error('Invalid plan on payment order');
     err.statusCode = 400;
@@ -164,9 +176,10 @@ exports.reconcilePayment = async (req, res) => {
         ? await Subscription.findOne({ user: req.user._id, paymentId: payment.razorpayPaymentId, status: 'active' })
         : null;
       if (existing) {
+        const plans = await PlanConfig.getPlansMap();
         return res.json({
           success: true, activated: true, alreadyPaid: true,
-          plan: payment.plan, planData: PLANS[payment.plan],
+          plan: payment.plan, planData: plans[payment.plan],
           message: 'Payment already verified and subscription activated!'
         });
       }
@@ -243,6 +256,87 @@ exports.verifyPayment = async (req, res) => {
   } catch (error) {
     console.error('Verify error:', error);
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Razorpay webhook receiver. Mounted in server.js with express.raw() BEFORE
+// express.json() so req.body is the raw Buffer needed for HMAC verification.
+// Handles payment.captured / order.paid idempotently and returns 200 for
+// handled or intentionally ignored events so Razorpay stops retrying.
+exports.webhook = async (req, res) => {
+  try {
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      console.error('Razorpay webhook secret is not configured');
+      return res.status(500).json({ success: false, message: 'Webhook secret is not configured' });
+    }
+
+    const signature = req.headers['x-razorpay-signature'];
+    const rawBody = Buffer.isBuffer(req.body)
+      ? req.body
+      : (typeof req.body === 'string' ? Buffer.from(req.body, 'utf8') : null);
+
+    if (!signature || !rawBody || rawBody.length === 0) {
+      return res.status(400).json({ success: false, message: 'Missing webhook signature or raw body' });
+    }
+    if (!isValidWebhookSignature(rawBody, signature)) {
+      return res.status(400).json({ success: false, message: 'Invalid webhook signature' });
+    }
+
+    let event;
+    try {
+      event = JSON.parse(rawBody.toString('utf8'));
+    } catch (err) {
+      return res.status(400).json({ success: false, message: 'Invalid webhook JSON payload' });
+    }
+
+    const eventName = event?.event;
+    if (eventName !== 'payment.captured' && eventName !== 'order.paid') {
+      return res.json({ success: true, received: true, ignored: true, event: eventName || null });
+    }
+
+    const paymentEntity = event?.payload?.payment?.entity || {};
+    const razorpayOrderId = paymentEntity.order_id;
+    const razorpayPaymentId = paymentEntity.id;
+
+    if (!razorpayOrderId) {
+      return res.json({ success: true, received: true, ignored: true, reason: 'Missing order_id in webhook payload' });
+    }
+
+    const payment = await Payment.findOne({ razorpayOrderId });
+    if (!payment) {
+      console.warn(`Razorpay webhook: no local payment found for order ${razorpayOrderId}`);
+      return res.json({ success: true, received: true, ignored: true, reason: 'Payment order not found' });
+    }
+
+    // Idempotency guard (reuses reconcile's paid + active subscription rule,
+    // and also skips if this payment already produced any subscription, even a
+    // since-completed one, so retries can never reset the user's current plan).
+    const candidatePaymentIds = [razorpayPaymentId, payment.razorpayPaymentId].filter(Boolean);
+    if (candidatePaymentIds.length > 0) {
+      const existingSubscription = await Subscription.findOne({
+        user: payment.user,
+        paymentId: { $in: candidatePaymentIds }
+      });
+      if (existingSubscription) {
+        return res.json({
+          success: true, received: true, alreadyProcessed: true, event: eventName,
+          subscriptionStatus: existingSubscription.status
+        });
+      }
+    } else if (payment.status === 'paid') {
+      // Marked paid without any stored payment id to match against — stay idempotent.
+      return res.json({ success: true, received: true, alreadyProcessed: true, event: eventName });
+    }
+
+    await activatePaidPayment(payment, razorpayPaymentId);
+    return res.json({ success: true, received: true, processed: true, event: eventName });
+  } catch (error) {
+    console.error('Razorpay webhook error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error.error?.description || error.message || 'Webhook processing failed'
+    });
   }
 };
 
