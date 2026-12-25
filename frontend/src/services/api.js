@@ -7,6 +7,7 @@ import {
   toggleDemoPauseDate,
   updateDemoUserProfile
 } from '../demo/demoData';
+import { DEFAULT_PLANS } from '../utils/plans';
 
 const demoResponse = (data) => Promise.resolve({ data });
 
@@ -71,6 +72,15 @@ export const pauseDate = (date) =>
     ? demoResponse(toggleDemoPauseDate(date))
     : API.post('/subscriptions/pause', { date });
 
+// Plans & pricing — public endpoint, single source of truth is backend PlanConfig.
+// Demo Mode uses the hardcoded fallback and never calls the API (so it can't 401/logout).
+export const getPlans = () =>
+  isDemoUserSession()
+    ? demoResponse({ success: true, plans: DEFAULT_PLANS, demo: true })
+    : API.get('/plans');
+
+export const updatePlans = (plans) => API.put('/plans', { plans });
+
 // Payments (Razorpay) — real accounts only, never call in demo mode
 // (the demo token would 401 and the interceptor would log the demo user out).
 export const createPaymentOrder = (plan) => API.post('/payments/create-order', { plan });
@@ -84,6 +94,8 @@ export const getMyOrders = () =>
   isDemoUserSession()
     ? demoResponse({ success: true, orders: getDemoOrders() })
     : API.get('/orders/my');
+export const generateTodayOrders = () => API.post('/orders/generate-today');
+export const verifyOrderOtp = (id, otp) => API.post(`/orders/${id}/verify-otp`, { otp });
 
 // User
 export const updateProfile = (data) =>
