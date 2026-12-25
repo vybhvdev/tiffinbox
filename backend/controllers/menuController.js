@@ -1,21 +1,28 @@
 const Menu = require('../models/Menu');
+const { getISTDate } = require('../utils/istDate');
 
-const getTodayDate = () => new Date().toISOString().split('T')[0];
+const DEFAULT_MENU = {
+  mainDish: 'Paneer Butter Masala',
+  sideDish: 'Dal Tadka',
+  bread: 'Butter Roti (4 pcs)',
+  extras: 'Jeera Rice, Green Salad, Pickle',
+  deliveryTime: '12:00 PM - 2:00 PM',
+  isAvailable: true
+};
+
+const getTodayDate = () => getISTDate();
+
+const getDefaultMenuForDate = (date = getTodayDate()) => ({
+  date,
+  ...DEFAULT_MENU
+});
 
 exports.getTodayMenu = async (req, res) => {
   try {
     let menu = await Menu.findOne({ date: getTodayDate() });
     if (!menu) {
       // Return default menu if none set for today
-      menu = {
-        date: getTodayDate(),
-        mainDish: 'Paneer Butter Masala',
-        sideDish: 'Dal Tadka',
-        bread: 'Butter Roti (4 pcs)',
-        extras: 'Jeera Rice, Green Salad, Pickle',
-        deliveryTime: '12:00 PM - 2:00 PM',
-        isAvailable: true
-      };
+      menu = getDefaultMenuForDate(getTodayDate());
     }
     res.json({ success: true, menu });
   } catch (error) {
@@ -55,3 +62,6 @@ exports.deleteMenu = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+exports.getTodayDate = getTodayDate;
+exports.getDefaultMenuForDate = getDefaultMenuForDate;
