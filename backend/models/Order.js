@@ -31,10 +31,19 @@ const orderSchema = new mongoose.Schema({
     bread: String,
     extras: String
   },
+  deliveryOtp: String,
+  otpVerified: {
+    type: Boolean,
+    default: false
+  },
+  deliveredAt: Date,
   createdAt: {
     type: Date,
     default: Date.now
   }
 });
+
+// One order per user per delivery date (IST YYYY-MM-DD) makes daily generation idempotent.
+orderSchema.index({ user: 1, date: 1 }, { unique: true });
 
 module.exports = mongoose.model('Order', orderSchema);
