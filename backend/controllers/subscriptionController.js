@@ -1,11 +1,14 @@
 const Subscription = require('../models/Subscription');
 const User = require('../models/User');
-
-const PLANS = {
-  '20meals': { name: '20 Meals', meals: 20, price: 1999 },
-  '40meals': { name: '40 Meals', meals: 40, price: 3499 },
-  'monthly': { name: 'Monthly', meals: 60, price: 4999 }
-};
+const PlanConfig = require('../models/PlanConfig');
+const {
+  PAUSE_CUTOFF,
+  getISTDate,
+  toISODate,
+  isPausedOnDate,
+  normalizePausedDates,
+  isPastPauseCutoff
+} = require('../utils/istDate');
 
 exports.getUserSubscription = async (req, res) => {
   try {
@@ -21,19 +24,38 @@ exports.getUserSubscription = async (req, res) => {
 
 exports.pauseDate = async (req, res) => {
   try {
-    const { date } = req.body;
-    const user = await User.findById(req.user._id);
-    const pausedDates = user.pausedDates || [];
-
-    if (pausedDates.includes(date)) {
-      const updated = pausedDates.filter(d => d !== date);
-      await User.findByIdAndUpdate(req.user._id, { pausedDates: updated });
-      res.json({ success: true, message: 'Delivery resumed', isPaused: false, pausedDates: updated });
-    } else {
-      pausedDates.push(date);
-      await User.findByIdAndUpdate(req.user._id, { pausedDates });
-      res.json({ success: true, message: 'Delivery paused', isPaused: true, pausedDates });
+    const today = getISTDate();
+    const requestedDate = toISODate(req.body?.date);
+    if (!requestedDate) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid date (YYYY-MM-DD)' });
     }
+
+    // Pausing/resuming today's delivery closes at 09:30 AM IST.
+    if (requestedDate === today && isPastPauseCutoff()) {
+      return res.status(400).json({
+        success: false,
+        message: `Today's delivery cut-off (${PAUSE_CUTOFF} AM IST) has passed. You can no longer pause or resume today's delivery.`
+      });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // Normalize legacy toDateString() entries to IST YYYY-MM-DD, then toggle.
+    const pausedDates = normalizePausedDates(user.pausedDates || []);
+    const alreadyPaused = isPausedOnDate(pausedDates, requestedDate);
+
+    if (alreadyPaused) {
+      const updated = pausedDates.filter((d) => toISODate(d) !== requestedDate);
+      await User.findByIdAndUpdate(req.user._id, { pausedDates: updated });
+      return res.json({ success: true, message: 'Delivery resumed', isPaused: false, pausedDates: updated });
+    }
+
+    const updated = [...pausedDates, requestedDate];
+    await User.findByIdAndUpdate(req.user._id, { pausedDates: updated });
+    return res.json({ success: true, message: 'Delivery paused', isPaused: true, pausedDates: updated });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -54,7 +76,8 @@ exports.getAllSubscriptions = async (req, res) => {
 exports.adminActivateSubscription = async (req, res) => {
   try {
     const { userId, plan } = req.body;
-    const planData = PLANS[plan];
+    const plans = await PlanConfig.getPlansMap();
+    const planData = plans[plan];
     if (!planData) {
       return res.status(400).json({ success: false, message: 'Invalid plan' });
     }
