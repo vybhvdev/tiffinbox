@@ -5,6 +5,8 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+const paymentController = require('./controllers/paymentController');
+
 const app = express();
 
 // Middleware
@@ -12,6 +14,15 @@ app.use(cors({
   origin: ['http://localhost:3000', 'http://localhost:3001', process.env.FRONTEND_URL, process.env.ADMIN_URL].filter(Boolean),
   credentials: true
 }));
+
+// Razorpay webhook needs the raw request body for HMAC signature verification,
+// so it must be mounted BEFORE express.json() parses the body.
+app.post(
+  '/api/payments/webhook',
+  express.raw({ type: 'application/json' }),
+  paymentController.webhook
+);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -22,6 +33,7 @@ app.use('/api/menu', require('./routes/menu'));
 app.use('/api/subscriptions', require('./routes/subscriptions'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/payments', require('./routes/payments'));
+app.use('/api/plans', require('./routes/plans'));
 app.use('/api/admin', require('./routes/admin'));
 
 // Health check
