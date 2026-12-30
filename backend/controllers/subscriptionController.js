@@ -7,7 +7,8 @@ const {
   toISODate,
   isPausedOnDate,
   normalizePausedDates,
-  isPastPauseCutoff
+  isPastISTCutoff,
+  formatCutoffLabel
 } = require('../utils/istDate');
 
 exports.getUserSubscription = async (req, res) => {
@@ -30,11 +31,13 @@ exports.pauseDate = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please provide a valid date (YYYY-MM-DD)' });
     }
 
-    // Pausing/resuming today's delivery closes at 09:30 AM IST.
-    if (requestedDate === today && isPastPauseCutoff()) {
+    // Pausing/resuming today's delivery closes at the configured cutoff (default 09:30 AM IST).
+    const settings = await PlanConfig.getSettings();
+    const pauseCutoff = settings?.pauseCutoff || PAUSE_CUTOFF;
+    if (requestedDate === today && isPastISTCutoff(pauseCutoff)) {
       return res.status(400).json({
         success: false,
-        message: `Today's delivery cut-off (${PAUSE_CUTOFF} AM IST) has passed. You can no longer pause or resume today's delivery.`
+        message: `Today's delivery cut-off (${formatCutoffLabel(pauseCutoff)}) has passed. You can no longer pause or resume today's delivery.`
       });
     }
 

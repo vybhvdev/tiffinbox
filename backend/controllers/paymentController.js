@@ -97,11 +97,22 @@ const activatePaidPayment = async (payment, razorpayPaymentId, razorpaySignature
     throw err;
   }
 
-  await Payment.findByIdAndUpdate(payment._id, {
-    razorpayPaymentId,
-    ...(razorpaySignature ? { razorpaySignature } : {}),
-    status: 'paid'
-  });
+  // Atomically claim the payment so concurrent verify / webhook / reconcile
+  // requests can only create one subscription for this payment.
+  const claimedPayment = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $ne: 'paid' } },
+    {
+      $set: {
+        status: 'paid',
+        razorpayPaymentId,
+        ...(razorpaySignature ? { razorpaySignature } : {})
+      }
+    },
+    { new: true }
+  );
+  if (!claimedPayment) {
+    return { planData, alreadyProcessed: true };
+  }
 
   await Subscription.updateMany(
     { user: payment.user, status: 'active' },
@@ -114,7 +125,7 @@ const activatePaidPayment = async (payment, razorpayPaymentId, razorpaySignature
     planName: planData.name,
     totalMeals: planData.meals,
     mealsLeft: planData.meals,
-    price: planData.price,
+    price: payment.amount || planData.price,
     paymentId: razorpayPaymentId,
     status: 'active'
   });
@@ -124,7 +135,7 @@ const activatePaidPayment = async (payment, razorpayPaymentId, razorpaySignature
     subscription: payment.plan
   });
 
-  return { planData, subscription };
+  return { planData, subscription, alreadyProcessed: false };
 };
 
 // Server-to-server lookup of an order's payments via Razorpay's API,
@@ -171,18 +182,24 @@ exports.reconcilePayment = async (req, res) => {
     if (payment.status === 'paid') {
       // Payment row is marked paid, but a crash/interruption could have hit
       // before the subscription was created — only trust 'paid' if the
-      // matching active subscription actually exists.
+      // matching subscription actually exists.
       const existing = payment.razorpayPaymentId
-        ? await Subscription.findOne({ user: req.user._id, paymentId: payment.razorpayPaymentId, status: 'active' })
+        ? await Subscription.findOne({ user: req.user._id, paymentId: payment.razorpayPaymentId }).sort({ createdAt: -1 })
         : null;
       if (existing) {
         const plans = await PlanConfig.getPlansMap();
         return res.json({
-          success: true, activated: true, alreadyPaid: true,
+          success: true, activated: existing.status === 'active', alreadyPaid: true,
           plan: payment.plan, planData: plans[payment.plan],
           message: 'Payment already verified and subscription activated!'
         });
       }
+      // Genuine crash recovery: no subscription exists for this paid payment.
+      // Release the paid status so activatePaidPayment can atomically re-claim it.
+      await Payment.updateOne(
+        { _id: payment._id, status: 'paid' },
+        { $set: { status: 'created' } }
+      );
       const { planData } = await activatePaidPayment(payment, payment.razorpayPaymentId);
       return res.json({
         success: true, activated: true, recovered: true,

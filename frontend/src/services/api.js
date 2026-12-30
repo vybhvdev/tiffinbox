@@ -7,12 +7,22 @@ import {
   toggleDemoPauseDate,
   updateDemoUserProfile
 } from '../demo/demoData';
-import { DEFAULT_PLANS } from '../utils/plans';
+import { DEFAULT_PLANS, DEFAULT_SETTINGS } from '../utils/plans';
 
 const demoResponse = (data) => Promise.resolve({ data });
 
+// Production API base. Vercel preview deployments don't always inherit the
+// REACT_APP_API_URL env var, so fall back to the live backend on Vercel hosts
+// instead of calling relative '/api' on the preview domain (which has no backend).
+const PRODUCTION_API_URL = 'https://tiffinbox-backend-sfpy.onrender.com/api';
+const isVercelHost = typeof window !== 'undefined' && /\.vercel\.app$/i.test(window.location.hostname);
+const configuredApiUrl = process.env.REACT_APP_API_URL;
+const API_BASE_URL = isVercelHost
+  ? (configuredApiUrl && /^https?:\/\//i.test(configuredApiUrl) ? configuredApiUrl : PRODUCTION_API_URL)
+  : (configuredApiUrl || '/api');
+
 const API = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || '/api'
+  baseURL: API_BASE_URL
 });
 
 // Attach token to every request
@@ -76,10 +86,11 @@ export const pauseDate = (date) =>
 // Demo Mode uses the hardcoded fallback and never calls the API (so it can't 401/logout).
 export const getPlans = () =>
   isDemoUserSession()
-    ? demoResponse({ success: true, plans: DEFAULT_PLANS, demo: true })
+    ? demoResponse({ success: true, plans: DEFAULT_PLANS, settings: DEFAULT_SETTINGS, demo: true })
     : API.get('/plans');
 
 export const updatePlans = (plans) => API.put('/plans', { plans });
+export const updateOperatorSettings = (settings) => API.put('/plans', { settings });
 
 // Payments (Razorpay) — real accounts only, never call in demo mode
 // (the demo token would 401 and the interceptor would log the demo user out).
@@ -115,5 +126,6 @@ export const adminUpdateSubscription = (id, data) => API.put(`/subscriptions/${i
 export const getAllOrders = () => API.get('/orders');
 export const updateOrderStatus = (id, status) => API.put(`/orders/${id}`, { status });
 export const adminUpdateUser = (id, data) => API.put(`/users/${id}`, data);
+export const resetUserPassword = (id, password) => API.put(`/users/${id}/reset-password`, { password });
 
 export default API;

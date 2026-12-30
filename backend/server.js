@@ -10,8 +10,26 @@ const paymentController = require('./controllers/paymentController');
 const app = express();
 
 // Middleware
+// Allow local dev, the configured production frontend(s), and Vercel preview
+// deployments for this project (preview URLs vary per branch/deployment).
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'https://tiffinbox-five.vercel.app',
+  process.env.FRONTEND_URL,
+  process.env.ADMIN_URL
+].filter(Boolean);
+
+const vercelPreviewOrigin = /^https:\/\/tiffinbox-[a-z0-9-]+-vybhvdevs-projects\.vercel\.app$/i;
+
 app.use(cors({
-  origin: ['http://localhost:3000', 'http://localhost:3001', process.env.FRONTEND_URL, process.env.ADMIN_URL].filter(Boolean),
+  origin: (origin, callback) => {
+    // Requests without an Origin header (curl, server-to-server, Razorpay webhook) are allowed.
+    if (!origin || allowedOrigins.includes(origin) || vercelPreviewOrigin.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true
 }));
 

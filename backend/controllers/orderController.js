@@ -257,6 +257,18 @@ exports.verifyDeliveryOtp = async (req, res) => {
       });
     }
 
+    // Mark the subscription completed once its last meal is delivered.
+    if (subscriptionUpdated.mealsLeft <= 0) {
+      try {
+        await Subscription.updateOne(
+          { _id: subscriptionUpdated._id, status: 'active' },
+          { $set: { status: 'completed' } }
+        );
+      } catch (err) {
+        console.error('Failed to mark subscription completed:', err);
+      }
+    }
+
     const updatedOrder = await Order.findById(order._id).populate('user', 'name phone');
     return res.json({
       success: true,

@@ -159,7 +159,7 @@ export default function PlansPage() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {plans.map(plan => {
-          const isActive = currentPlan === plan.id;
+          const isActive = currentPlan === plan.id && (user?.mealsLeft || 0) > 0;
           const busy = payState?.planId === plan.id && (payState.status === 'creating' || payState.status === 'verifying');
           const showMsg = payState?.planId === plan.id && payState.message;
           return (

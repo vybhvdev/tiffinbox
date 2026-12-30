@@ -3,9 +3,9 @@ const router = express.Router();
 const { getPlans, updatePlans } = require('../controllers/planController');
 const { adminProtect } = require('../middleware/auth');
 
-// Public plan pricing (single source of truth for subscription/payment controllers)
+// Public plan details + operator settings (single source of truth for controllers)
 router.get('/', getPlans);
-// Admin-only price updates (ids, names and meal counts are fixed)
+// Admin-only updates (plan names/meals/prices and operator settings; ids stay fixed)
 router.put('/', adminProtect, updatePlans);
 
 module.exports = router;

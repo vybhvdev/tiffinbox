@@ -1,7 +1,10 @@
 // IST (Asia/Kolkata, UTC+05:30, no DST) helpers for business dates (YYYY-MM-DD).
 const IST_OFFSET_MS = 330 * 60 * 1000;
+export const PAUSE_CUTOFF = '09:30';
 export const PAUSE_CUTOFF_LABEL = '09:30 AM IST';
 export const PAUSE_CUTOFF_MINUTES = 9 * 60 + 30;
+
+const CUTOFF_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export const getISTDate = (date = new Date()) => {
   const d = date instanceof Date ? date : new Date(date);
@@ -16,9 +19,30 @@ export const getISTMinutes = (date = new Date()) => {
   return ist.getUTCHours() * 60 + ist.getUTCMinutes();
 };
 
-export const isPastPauseCutoff = (date = new Date()) => {
+export const formatCutoffLabel = (cutoff = PAUSE_CUTOFF) => {
+  const match = CUTOFF_RE.exec(String(cutoff || ''));
+  if (!match) return PAUSE_CUTOFF_LABEL;
+  const hour = Number(match[1]);
+  const minutes = match[2];
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${String(hour12).padStart(2, '0')}:${minutes} ${suffix} IST`;
+};
+
+const cutoffToMinutes = (cutoff) => {
+  const match = CUTOFF_RE.exec(String(cutoff || ''));
+  if (!match) return PAUSE_CUTOFF_MINUTES;
+  return Number(match[1]) * 60 + Number(match[2]);
+};
+
+export const isPastPauseCutoff = (cutoff = PAUSE_CUTOFF, date = new Date()) => {
+  // Backwards-compatible: if a Date is passed directly, use the default 09:30 cutoff.
+  if (cutoff instanceof Date) {
+    const minutes = getISTMinutes(cutoff);
+    return minutes !== null && minutes >= PAUSE_CUTOFF_MINUTES;
+  }
   const minutes = getISTMinutes(date);
-  return minutes !== null && minutes >= PAUSE_CUTOFF_MINUTES;
+  return minutes !== null && minutes >= cutoffToMinutes(cutoff);
 };
 
 const MONTHS = {
