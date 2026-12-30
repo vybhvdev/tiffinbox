@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getTodayMenu, pauseDate } from '../services/api';
-import { getISTDate, isPausedOnDate, isPastPauseCutoff, PAUSE_CUTOFF_LABEL } from '../utils/istDate';
-
-const PLAN_LABELS = { '20meals': '20 Meals Plan', '40meals': '40 Meals Plan', 'monthly': 'Monthly Plan' };
+import { getISTDate, isPausedOnDate, isPastPauseCutoff, formatCutoffLabel } from '../utils/istDate';
+import { usePlansConfig } from '../hooks/usePlans';
 
 export default function HomePage() {
   const { user, updateUser } = useAuth();
+  const { plans, settings } = usePlansConfig();
   const [menu, setMenu] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pausing, setPausing] = useState(false);
@@ -18,7 +18,10 @@ export default function HomePage() {
     timeZone: 'Asia/Kolkata', weekday: 'long', month: 'short', day: 'numeric'
   });
   const isPaused = isPausedOnDate(user?.pausedDates, today);
-  const cutoffPassed = isPastPauseCutoff();
+  const currentPlan = plans.find((plan) => plan.id === user?.subscription);
+  const pauseCutoff = settings?.pauseCutoff || '09:30';
+  const cutoffPassed = isPastPauseCutoff(pauseCutoff);
+  const pauseCutoffLabel = formatCutoffLabel(pauseCutoff);
 
   useEffect(() => {
     getTodayMenu()
@@ -69,7 +72,7 @@ export default function HomePage() {
             <p style={{ fontSize: 13, opacity: 0.9, fontWeight: 600 }}>Meals Remaining</p>
             <p style={{ fontSize: 48, fontWeight: 900, lineHeight: 1.1 }}>{user?.mealsLeft || 0}</p>
             <p style={{ fontSize: 13, opacity: 0.8, marginTop: 4 }}>
-              {user?.subscription ? PLAN_LABELS[user.subscription] : 'No active plan'}
+              {currentPlan ? currentPlan.name : user?.subscription ? user.subscription : 'No active plan'}
             </p>
           </div>
           <div style={{
@@ -144,7 +147,7 @@ export default function HomePage() {
               marginTop: 14, fontSize: 12, fontWeight: 600, lineHeight: 1.5,
               color: cutoffPassed ? '#b45309' : '#9ca3af'
             }}>
-              ⏰ Today's delivery can be paused or resumed only before {PAUSE_CUTOFF_LABEL}.
+              ⏰ Today's delivery can be paused or resumed only before {pauseCutoffLabel}.
               {cutoffPassed ? " Today's cut-off has passed." : ''}
             </p>
 

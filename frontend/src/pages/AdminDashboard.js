@@ -4,9 +4,10 @@ import {
   getAdminDashboard, getAllUsers, getAllMenus, createOrUpdateMenu,
   getAllSubscriptions, getAllOrders, adminUpdateUser,
   adminActivateSubscription, adminUpdateSubscription, updateOrderStatus,
-  getPlans, updatePlans, generateTodayOrders, verifyOrderOtp
+  getPlans, updatePlans, updateOperatorSettings, resetUserPassword,
+  generateTodayOrders, verifyOrderOtp
 } from '../services/api';
-import { DEFAULT_PLANS, mergePlans } from '../utils/plans';
+import { DEFAULT_PLANS, DEFAULT_SETTINGS, mergePlans, mergeSettings } from '../utils/plans';
 import { getISTDate } from '../utils/istDate';
 
 const TABS = [
@@ -24,15 +25,22 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [plans, setPlans] = useState(DEFAULT_PLANS);
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
   useEffect(() => {
     let cancelled = false;
     getPlans()
       .then((res) => {
-        if (!cancelled) setPlans(mergePlans(res.data?.plans));
+        if (!cancelled) {
+          setPlans(mergePlans(res.data?.plans));
+          setSettings(mergeSettings(res.data?.settings));
+        }
       })
       .catch(() => {
-        if (!cancelled) setPlans(DEFAULT_PLANS);
+        if (!cancelled) {
+          setPlans(DEFAULT_PLANS);
+          setSettings(DEFAULT_SETTINGS);
+        }
       });
     return () => { cancelled = true; };
   }, []);
@@ -68,7 +76,7 @@ export default function AdminDashboard() {
       </div>
     );
     switch (tab) {
-      case 'dashboard': return <DashboardTab data={data} plans={plans} onPlansUpdated={setPlans} showToast={showToast} />;
+      case 'dashboard': return <DashboardTab data={data} plans={plans} settings={settings} onPlansUpdated={setPlans} onSettingsUpdated={setSettings} showToast={showToast} />;
       case 'users': return <UsersTab users={data.users || []} plans={plans} onRefresh={() => fetchData('users')} showToast={showToast} />;
       case 'menu': return <MenuTab menus={data.menus || []} onRefresh={() => fetchData('menu')} showToast={showToast} />;
       case 'subscriptions': return <SubsTab subs={data.subscriptions || []} onRefresh={() => fetchData('subscriptions')} showToast={showToast} />;
@@ -135,7 +143,7 @@ function StatCard({ label, value, color }) {
   );
 }
 
-function DashboardTab({ data, plans = DEFAULT_PLANS, onPlansUpdated, showToast }) {
+function DashboardTab({ data, plans = DEFAULT_PLANS, settings = DEFAULT_SETTINGS, onPlansUpdated, onSettingsUpdated, showToast }) {
   const { stats = {}, recentOrders = [], users = [] } = data;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -150,7 +158,18 @@ function DashboardTab({ data, plans = DEFAULT_PLANS, onPlansUpdated, showToast }
         />
       </div>
 
-      <PlanPricesCard plans={plans} onPlansUpdated={onPlansUpdated} showToast={showToast} />
+      <PlanSettingsCard
+        plans={plans}
+        onPlansUpdated={onPlansUpdated}
+        onSettingsUpdated={onSettingsUpdated}
+        showToast={showToast}
+      />
+
+      <OperatorSettingsCard
+        settings={settings}
+        onSettingsUpdated={onSettingsUpdated}
+        showToast={showToast}
+      />
 
       <div style={{ background: 'white', borderRadius: 16, padding: 16 }}>
         <h3 style={{ fontWeight: 800, marginBottom: 12, color: '#1f2937' }}>Recent Orders</h3>
@@ -190,67 +209,118 @@ function DashboardTab({ data, plans = DEFAULT_PLANS, onPlansUpdated, showToast }
   );
 }
 
-function PlanPricesCard({ plans, onPlansUpdated, showToast }) {
-  const [prices, setPrices] = useState(() =>
-    plans.reduce((acc, p) => ({ ...acc, [p.id]: String(p.price) }), {})
-  );
+const adminInputStyle = {
+  width: '100%', marginTop: 4, padding: '8px 10px', borderRadius: 10,
+  border: '2px solid #f3f4f6', fontSize: 14, fontFamily: 'Nunito', boxSizing: 'border-box'
+};
+const adminLabelStyle = { display: 'block', fontSize: 12, fontWeight: 700, color: '#6b7280' };
+
+function PlanSettingsCard({ plans, onPlansUpdated, onSettingsUpdated, showToast }) {
+  const buildForm = (list) => (Array.isArray(list) ? list : []).reduce((acc, p) => ({
+    ...acc,
+    [p.id]: { name: p.name || '', meals: String(p.meals ?? ''), price: String(p.price ?? '') }
+  }), {});
+  const [form, setForm] = useState(() => buildForm(plans));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setPrices(plans.reduce((acc, p) => ({ ...acc, [p.id]: String(p.price) }), {}));
+    setForm(buildForm(plans));
   }, [plans]);
+
+  const setField = (id, field, value) => {
+    setForm(prev => ({ ...prev, [id]: { ...(prev[id] || {}), [field]: value } }));
+  };
 
   const handleSave = async () => {
     const payload = [];
     for (const plan of plans) {
-      const raw = String(prices[plan.id] ?? '').trim();
-      const price = Number(raw);
-      if (!raw || !Number.isInteger(price) || price < 1) {
-        showToast(`Enter a valid price for ${plan.name}`, 'error');
+      const entry = form[plan.id] || {};
+      const name = String(entry.name ?? '').trim();
+      const meals = Number(entry.meals);
+      const price = Number(entry.price);
+      if (!name || name.length > 40) {
+        showToast(`Enter a plan name (max 40 chars) for ${plan.id}`, 'error');
         return;
       }
-      payload.push({ id: plan.id, price });
+      if (!Number.isInteger(meals) || meals < 1 || meals > 365) {
+        showToast(`Meals for ${name} must be a whole number between 1 and 365`, 'error');
+        return;
+      }
+      if (!Number.isInteger(price) || price < 1 || price > 1000000) {
+        showToast(`Price for ${name} must be a whole number between 1 and 1,000,000`, 'error');
+        return;
+      }
+      payload.push({ id: plan.id, name, meals, price });
     }
     setSaving(true);
     try {
       const res = await updatePlans(payload);
       onPlansUpdated(mergePlans(res.data?.plans));
-      showToast('Plan prices updated!');
+      if (res.data?.settings && onSettingsUpdated) onSettingsUpdated(mergeSettings(res.data.settings));
+      showToast('Plan settings updated!');
     } catch (e) {
-      showToast(e.response?.data?.message || 'Failed to update plan prices', 'error');
+      showToast(e.response?.data?.message || 'Failed to update plan settings', 'error');
     }
     setSaving(false);
   };
 
   return (
     <div style={{ background: 'white', borderRadius: 16, padding: 16 }}>
-      <h3 style={{ fontWeight: 800, marginBottom: 4, color: '#1f2937' }}>💰 Edit Plan Prices</h3>
+      <h3 style={{ fontWeight: 800, marginBottom: 4, color: '#1f2937' }}>💰 Plan Settings</h3>
       <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 12 }}>
-        Meal counts stay fixed; new prices apply to new payments and plan activations.
+        Edit plan names, meal counts and prices. Plan IDs stay fixed; changes apply to new payments and plan displays.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {plans.map(plan => (
-          <div key={plan.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <label style={{ flex: 1, fontSize: 13, fontWeight: 700, color: '#374151' }}>
-              {plan.name} <span style={{ color: '#9ca3af', fontWeight: 600 }}>({plan.meals} meals)</span>
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ fontWeight: 700, color: '#6b7280' }}>₹</span>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                inputMode="numeric"
-                value={prices[plan.id] ?? ''}
-                onChange={e => setPrices(prev => ({ ...prev, [plan.id]: e.target.value }))}
-                style={{
-                  width: 96, padding: '8px 10px', borderRadius: 10, border: '2px solid #f3f4f6',
-                  fontSize: 14, fontFamily: 'Nunito', textAlign: 'right'
-                }}
-              />
+        {plans.map(plan => {
+          const entry = form[plan.id] || { name: '', meals: '', price: '' };
+          const perMeal = Math.round((Number(entry.price) || 0) / (Number(entry.meals) || 1));
+          return (
+            <div key={plan.id} style={{ border: '1px solid #f3f4f6', borderRadius: 12, padding: 12, background: '#fffbf7' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1, color: '#9ca3af', textTransform: 'uppercase' }}>{plan.id}</span>
+                <span style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af' }}>₹{perMeal}/meal</span>
+              </div>
+              <label style={adminLabelStyle}>
+                Plan name
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={entry.name}
+                  onChange={e => setField(plan.id, 'name', e.target.value)}
+                  style={adminInputStyle}
+                />
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+                <label style={adminLabelStyle}>
+                  Meals
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    step="1"
+                    inputMode="numeric"
+                    value={entry.meals}
+                    onChange={e => setField(plan.id, 'meals', e.target.value)}
+                    style={adminInputStyle}
+                  />
+                </label>
+                <label style={adminLabelStyle}>
+                  Price (₹)
+                  <input
+                    type="number"
+                    min="1"
+                    max="1000000"
+                    step="1"
+                    inputMode="numeric"
+                    value={entry.price}
+                    onChange={e => setField(plan.id, 'price', e.target.value)}
+                    style={adminInputStyle}
+                  />
+                </label>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <button
         onClick={handleSave}
@@ -261,7 +331,100 @@ function PlanPricesCard({ plans, onPlansUpdated, showToast }) {
           fontWeight: 800, fontSize: 14, cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.7 : 1
         }}
       >
-        {saving ? 'Saving...' : '💾 Save Plan Prices'}
+        {saving ? 'Saving...' : '💾 Save Plan Settings'}
+      </button>
+    </div>
+  );
+}
+
+function OperatorSettingsCard({ settings = DEFAULT_SETTINGS, onSettingsUpdated, showToast }) {
+  const buildForm = (s = {}) => ({
+    pauseCutoff: s.pauseCutoff || DEFAULT_SETTINGS.pauseCutoff,
+    businessName: s.businessName || DEFAULT_SETTINGS.businessName,
+    supportPhone: s.supportPhone || ''
+  });
+  const [form, setForm] = useState(() => buildForm(settings));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setForm(buildForm(settings));
+  }, [settings]);
+
+  const handleSave = async () => {
+    const pauseCutoff = String(form.pauseCutoff || '').trim();
+    const businessName = String(form.businessName || '').trim();
+    const supportPhone = String(form.supportPhone || '').trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(pauseCutoff)) {
+      showToast('Pause cutoff must be HH:MM (24-hour)', 'error');
+      return;
+    }
+    if (!businessName || businessName.length > 60) {
+      showToast('Business name must be 1-60 characters', 'error');
+      return;
+    }
+    if (supportPhone.length > 25) {
+      showToast('Support phone must be at most 25 characters', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await updateOperatorSettings({ pauseCutoff, businessName, supportPhone });
+      if (res.data?.settings) onSettingsUpdated(mergeSettings(res.data.settings));
+      showToast('Operator settings updated!');
+    } catch (e) {
+      showToast(e.response?.data?.message || 'Failed to update operator settings', 'error');
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div style={{ background: 'white', borderRadius: 16, padding: 16 }}>
+      <h3 style={{ fontWeight: 800, marginBottom: 4, color: '#1f2937' }}>⚙️ Operator Settings</h3>
+      <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 12 }}>
+        Controls the daily pause/resume cut-off and operator contact details.
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <label style={adminLabelStyle}>
+          Pause cutoff (HH:MM)
+          <input
+            type="time"
+            value={form.pauseCutoff}
+            onChange={e => setForm(prev => ({ ...prev, pauseCutoff: e.target.value }))}
+            style={adminInputStyle}
+          />
+        </label>
+        <label style={adminLabelStyle}>
+          Support phone
+          <input
+            type="text"
+            maxLength={25}
+            placeholder="e.g. 9876543210"
+            value={form.supportPhone}
+            onChange={e => setForm(prev => ({ ...prev, supportPhone: e.target.value }))}
+            style={adminInputStyle}
+          />
+        </label>
+      </div>
+      <label style={{ ...adminLabelStyle, marginTop: 8 }}>
+        Business name
+        <input
+          type="text"
+          maxLength={60}
+          value={form.businessName}
+          onChange={e => setForm(prev => ({ ...prev, businessName: e.target.value }))}
+          style={adminInputStyle}
+        />
+      </label>
+      <button
+        onClick={handleSave}
+        disabled={saving}
+        style={{
+          width: '100%', marginTop: 12, padding: '11px', borderRadius: 12, border: 'none',
+          background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white',
+          fontWeight: 800, fontSize: 14, cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.7 : 1
+        }}
+      >
+        {saving ? 'Saving...' : '💾 Save Operator Settings'}
       </button>
     </div>
   );
@@ -272,6 +435,10 @@ function UsersTab({ users, plans = DEFAULT_PLANS, onRefresh, showToast }) {
   const [activateFor, setActivateFor] = useState(null);
   const [selectedPlan, setSelectedPlan] = useState('40meals');
   const [activating, setActivating] = useState(false);
+  const [resetFor, setResetFor] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const renewalUrl = typeof window !== 'undefined' ? window.location.origin : 'https://tiffinbox-five.vercel.app';
 
   const handleUpdate = async () => {
     try {
@@ -286,11 +453,29 @@ function UsersTab({ users, plans = DEFAULT_PLANS, onRefresh, showToast }) {
     setActivating(true);
     try {
       await adminActivateSubscription(activateFor._id, selectedPlan);
-      showToast(`${selectedPlan} plan activated for ${activateFor.name}!`);
+      const planLabel = plans.find(p => p.id === selectedPlan)?.name || selectedPlan;
+      showToast(`${planLabel} plan activated for ${activateFor.name}!`);
       setActivateFor(null);
       onRefresh();
     } catch (e) { showToast('Activation failed', 'error'); }
     setActivating(false);
+  };
+
+  const handleResetPassword = async () => {
+    if (newPassword.length < 4) {
+      showToast('Password must be at least 4 characters', 'error');
+      return;
+    }
+    setResetting(true);
+    try {
+      await resetUserPassword(resetFor._id, newPassword);
+      showToast(`Password reset for ${resetFor.name}!`);
+      setResetFor(null);
+      setNewPassword('');
+    } catch (e) {
+      showToast(e.response?.data?.message || 'Failed to reset password', 'error');
+    }
+    setResetting(false);
   };
 
   const PLAN_OPTIONS = plans.map(p => ({
@@ -313,6 +498,33 @@ function UsersTab({ users, plans = DEFAULT_PLANS, onRefresh, showToast }) {
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={() => setEditUser(null)} style={{ flex: 1, padding: '11px', borderRadius: 12, border: '2px solid #f3f4f6', fontWeight: 700, background: 'white', cursor: 'pointer' }}>Cancel</button>
               <button onClick={handleUpdate} style={{ flex: 1, padding: '11px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white', fontWeight: 700, cursor: 'pointer' }}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Password Modal */}
+      {resetFor && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ background: 'white', borderRadius: 20, padding: 24, width: '100%', maxWidth: 360 }}>
+            <h3 style={{ fontWeight: 800, marginBottom: 4 }}>🔑 Reset Password</h3>
+            <p style={{ fontSize: 13, color: '#9ca3af', marginBottom: 16 }}>
+              Set a new password for <strong>{resetFor.name}</strong> ({resetFor.phone})
+            </p>
+            <label style={{ fontSize: 12, fontWeight: 700, color: '#6b7280', display: 'block', marginBottom: 6 }}>New Password</label>
+            <input
+              type="text"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={e => setNewPassword(e.target.value)}
+              placeholder="Minimum 4 characters"
+              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px', borderRadius: 10, border: '2px solid #f3f4f6', marginBottom: 16, fontSize: 15, fontFamily: 'Nunito' }}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => { setResetFor(null); setNewPassword(''); }} style={{ flex: 1, padding: '11px', borderRadius: 12, border: '2px solid #f3f4f6', fontWeight: 700, background: 'white', cursor: 'pointer' }}>Cancel</button>
+              <button onClick={handleResetPassword} disabled={resetting} style={{ flex: 1, padding: '11px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white', fontWeight: 700, cursor: resetting ? 'wait' : 'pointer', opacity: resetting ? 0.7 : 1 }}>
+                {resetting ? 'Resetting...' : 'Reset Password'}
+              </button>
             </div>
           </div>
         </div>
@@ -348,31 +560,60 @@ function UsersTab({ users, plans = DEFAULT_PLANS, onRefresh, showToast }) {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {users.map(u => (
-          <div key={u._id} style={{ background: 'white', borderRadius: 16, padding: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'linear-gradient(135deg, #f97316, #ea580c)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 800, flexShrink: 0 }}>
-                {u.name?.[0]?.toUpperCase()}
+        {users.map(u => {
+          const phoneDigits = String(u.phone || '').replace(/\D/g, '');
+          const waPhone = phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits;
+          const mealsRemaining = Number(u.mealsLeft) || 0;
+          const showRenewalReminder = (u.mealsLeft ?? 0) <= 3 && Boolean(u.phone) && Boolean(waPhone);
+          const renewalMessage =
+            `Hi ${u.name || 'there'}, your TiffinBox plan has ${mealsRemaining} ` +
+            `meal${mealsRemaining === 1 ? '' : 's'} remaining. Renew now to keep your daily tiffin coming: ${renewalUrl}`;
+          const renewalLink = `https://wa.me/${waPhone}?text=${encodeURIComponent(renewalMessage)}`;
+          return (
+            <div key={u._id} style={{ background: 'white', borderRadius: 16, padding: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'linear-gradient(135deg, #f97316, #ea580c)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 800, flexShrink: 0 }}>
+                  {u.name?.[0]?.toUpperCase()}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <p style={{ fontWeight: 700, color: '#1f2937' }}>{u.name}</p>
+                  <p style={{ fontSize: 13, color: '#9ca3af' }}>{u.phone}</p>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <p style={{ fontWeight: 700, color: u.mealsLeft > 0 ? '#16a34a' : '#9ca3af', fontSize: 14 }}>{u.mealsLeft} meals</p>
+                  <p style={{ fontSize: 11, color: '#9ca3af' }}>{u.subscription || 'No plan'}</p>
+                </div>
               </div>
-              <div style={{ flex: 1 }}>
-                <p style={{ fontWeight: 700, color: '#1f2937' }}>{u.name}</p>
-                <p style={{ fontSize: 13, color: '#9ca3af' }}>{u.phone}</p>
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button onClick={() => setEditUser(u)} style={{ flex: 1, padding: '8px', borderRadius: 10, border: '2px solid #f3f4f6', background: 'white', fontWeight: 700, fontSize: 12, color: '#6b7280', cursor: 'pointer' }}>
+                  ✏️ Edit Meals
+                </button>
+                <button onClick={() => { setActivateFor(u); setSelectedPlan('40meals'); }} style={{ flex: 1, padding: '8px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
+                  ✓ Activate Plan
+                </button>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <p style={{ fontWeight: 700, color: u.mealsLeft > 0 ? '#16a34a' : '#9ca3af', fontSize: 14 }}>{u.mealsLeft} meals</p>
-                <p style={{ fontSize: 11, color: '#9ca3af' }}>{u.subscription || 'No plan'}</p>
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <button onClick={() => { setResetFor(u); setNewPassword(''); }} style={{ flex: 1, padding: '8px', borderRadius: 10, border: '2px solid #fef3c7', background: '#fffbeb', fontWeight: 700, fontSize: 12, color: '#b45309', cursor: 'pointer' }}>
+                  🔑 Reset Password
+                </button>
               </div>
+              {showRenewalReminder && (
+                <a
+                  href={renewalLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'block', textAlign: 'center', marginTop: 8, padding: '8px 12px', borderRadius: 10,
+                    background: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: 12,
+                    textDecoration: 'none', border: '1px solid #bbf7d0'
+                  }}
+                >
+                  💬 Renewal Reminder
+                </a>
+              )}
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button onClick={() => setEditUser(u)} style={{ flex: 1, padding: '8px', borderRadius: 10, border: '2px solid #f3f4f6', background: 'white', fontWeight: 700, fontSize: 12, color: '#6b7280', cursor: 'pointer' }}>
-                ✏️ Edit Meals
-              </button>
-              <button onClick={() => { setActivateFor(u); setSelectedPlan('40meals'); }} style={{ flex: 1, padding: '8px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
-                ✓ Activate Plan
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

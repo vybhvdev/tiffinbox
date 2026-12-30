@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { updateProfile } from '../services/api';
-
-const PLAN_LABELS = { '20meals': '20 Meals', '40meals': '40 Meals', 'monthly': 'Monthly' };
+import usePlans from '../hooks/usePlans';
 
 export default function ProfilePage() {
   const { user, logout, updateUser } = useAuth();
+  const navigate = useNavigate();
+  const plans = usePlans();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ name: user?.name || '', address: user?.address || '' });
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
   const showToast = msg => { setToast(msg); setTimeout(() => setToast(''), 3000); };
+  const currentPlan = plans.find((plan) => plan.id === user?.subscription);
 
   const handleSave = async () => {
     setSaving(true);
@@ -27,9 +30,9 @@ export default function ProfilePage() {
   };
 
   const menuItems = [
-    { icon: '📍', label: 'Delivery Address', value: user?.address || 'Not set' },
+    { icon: '📍', label: 'Delivery Address', value: user?.address || 'Not set', onClick: () => setEditing(true) },
     { icon: '🔔', label: 'Notifications', value: 'Enabled' },
-    { icon: '❓', label: 'Help & Support', value: null }
+    { icon: '❓', label: 'Help & Support', value: null, onClick: () => navigate('/contact') }
   ];
 
   return (
@@ -89,7 +92,7 @@ export default function ProfilePage() {
         </div>
         <div style={{ background: 'white', borderRadius: 16, padding: 16, textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
           <p style={{ fontSize: 22, fontWeight: 900, color: '#f97316' }}>
-            {user?.subscription ? PLAN_LABELS[user.subscription] : 'None'}
+            {currentPlan ? currentPlan.name : user?.subscription || 'None'}
           </p>
           <p style={{ fontSize: 13, color: '#9ca3af', fontWeight: 600, marginTop: 2 }}>Current Plan</p>
         </div>
@@ -98,11 +101,19 @@ export default function ProfilePage() {
       {/* Menu Items */}
       <div style={{ background: 'white', borderRadius: 20, overflow: 'hidden', boxShadow: '0 4px 20px rgba(0,0,0,0.06)' }}>
         {menuItems.map((item, i) => (
-          <div key={i} style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            padding: '16px 20px',
-            borderBottom: i < menuItems.length - 1 ? '1px solid #f9fafb' : 'none'
-          }}>
+          <div
+            key={i}
+            onClick={item.onClick}
+            role={item.onClick ? 'button' : undefined}
+            tabIndex={item.onClick ? 0 : undefined}
+            onKeyDown={item.onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.onClick(); } } : undefined}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              padding: '16px 20px',
+              cursor: item.onClick ? 'pointer' : 'default',
+              borderBottom: i < menuItems.length - 1 ? '1px solid #f9fafb' : 'none'
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ fontSize: 22 }}>{item.icon}</span>
               <span style={{ fontWeight: 700, color: '#1f2937', fontSize: 15 }}>{item.label}</span>

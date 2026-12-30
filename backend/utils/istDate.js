@@ -93,11 +93,22 @@ const isPastISTCutoff = (cutoff = PAUSE_CUTOFF, date = new Date()) => {
   return nowMinutes >= cutoffMinutes;
 };
 
-// Pause/resume for today closes at 09:30 AM IST.
+// Pause/resume for today closes at 09:30 AM IST by default.
 const isPastPauseCutoff = (date = new Date()) => {
   const nowMinutes = getISTMinutes(date);
   if (nowMinutes === null) return false;
   return nowMinutes >= PAUSE_CUTOFF_MINUTES;
+};
+
+// Formats an HH:MM cutoff as e.g. "09:30 AM IST".
+const formatCutoffLabel = (cutoff = PAUSE_CUTOFF) => {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(cutoff || ''));
+  if (!match) return `${PAUSE_CUTOFF} AM IST`;
+  const hour = Number(match[1]);
+  const minutes = match[2];
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${String(hour12).padStart(2, '0')}:${minutes} ${suffix} IST`;
 };
 
 module.exports = {
@@ -112,5 +123,6 @@ module.exports = {
   isPausedOnDate,
   normalizePausedDates,
   isPastISTCutoff,
-  isPastPauseCutoff
+  isPastPauseCutoff,
+  formatCutoffLabel
 };

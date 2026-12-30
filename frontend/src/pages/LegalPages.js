@@ -92,7 +92,6 @@ function ContactCard() {
 
 export function PricingPage() {
   const plans = usePlans();
-  const priceOf = (id) => formatINR(plans.find((p) => p.id === id)?.price || 0);
   return (
     <LegalShell
       title="Pricing"
@@ -113,7 +112,14 @@ export function PricingPage() {
 
       <Section title="What you pay">
         <List items={[
-          <>20 Meals costs <strong>{priceOf('20meals')}</strong>, 40 Meals costs <strong>{priceOf('40meals')}</strong>, and the Monthly plan (60 meals) costs <strong>{priceOf('monthly')}</strong> — inclusive of applicable taxes.</>,
+          <>
+            {plans.map((plan, index) => (
+              <React.Fragment key={plan.id}>
+                {index > 0 ? (index === plans.length - 1 ? ' and ' : ', ') : ''}
+                <strong>{plan.name}</strong> ({plan.meals} meals) costs <strong>{formatINR(plan.price)}</strong>
+              </React.Fragment>
+            ))} — inclusive of applicable taxes.
+          </>,
           <>There is <strong>no subscription auto-renewal or recurring charge</strong>. Each plan is a one-time prepaid bundle of meals.</>,
           <>Payments are collected securely through <strong>Razorpay</strong> via UPI, credit/debit cards and netbanking. We never receive or store your full card or UPI credentials.</>,
           <>Your meals are credited to your account immediately after payment is verified. Track remaining meals, today's menu and order history in the app.</>
@@ -151,7 +157,6 @@ export function PricingPage() {
 
 export function TermsPage() {
   const plans = usePlans();
-  const priceOf = (id) => formatINR(plans.find((p) => p.id === id)?.price || 0);
   return (
     <LegalShell
       title="Terms & Conditions"
@@ -171,7 +176,7 @@ export function TermsPage() {
         <p style={pStyle}>{BRAND_NAME} provides:</p>
         <List items={[
           'Daily homestyle tiffin menus (main course, side dish, bread and extras) with delivery status tracking.',
-          `Meal subscription plans: 20 Meals (${priceOf('20meals')}), 40 Meals (${priceOf('40meals')}) and Monthly / 60 Meals (${priceOf('monthly')}).`,
+          `Meal subscription plans: ${plans.map((plan) => `${plan.name} (${plan.meals} meals, ${formatINR(plan.price)})`).join('; ')}.`,
           'One-tap pause/resume of a day\'s delivery, order history and remaining-meals tracking in your account.',
           'An interactive user demo with sample data that does not require payment.'
         ]} />
@@ -340,6 +345,7 @@ export function PrivacyPage() {
 export function RefundPage() {
   const plans = usePlans();
   const priceList = plans.map((p) => formatINR(p.price)).join(' / ');
+  const planSummary = plans.map((p) => `${p.name} (${p.meals} meals)`).join(', ');
   return (
     <LegalShell
       title="Refund & Cancellation Policy"
@@ -347,7 +353,7 @@ export function RefundPage() {
     >
       <Section title="1. Plans Are Prepaid Meal Bundles">
         <p style={pStyle}>
-          {BRAND_NAME} plans are one-time prepaid bundles (20, 40 or 60 meals). There is no auto-renewal or recurring charge,
+          {BRAND_NAME} plans are one-time prepaid bundles ({planSummary}). There is no auto-renewal or recurring charge,
           and nothing physical is shipped — meals are credited to your account after payment verification and used as daily tiffins are delivered.
         </p>
       </Section>
