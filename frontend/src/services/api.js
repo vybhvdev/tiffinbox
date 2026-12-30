@@ -32,11 +32,44 @@ API.interceptors.request.use(config => {
   return config;
 });
 
-// Handle 401 globally
+// Render's free tier sleeps after ~15 min of inactivity, and the first request
+// while it wakes up can fail with a proxy 502/503/504 (usually without CORS
+// headers, which browsers surface as a network error). Retry safe requests and
+// auth attempts with backoff so a cold start doesn't look like "Server is offline".
+const COLD_START_STATUSES = [502, 503, 504];
+const COLD_START_RETRY_DELAYS = [4000, 7000, 10000, 15000, 20000];
+
+const isRetryableRequest = (err) => {
+  const status = err.response?.status;
+  if (err.response && !COLD_START_STATUSES.includes(status)) return false;
+
+  const config = err.config || {};
+  const method = (config.method || 'get').toLowerCase();
+  if (method === 'get' || method === 'head') return true;
+
+  const url = config.url || '';
+  return url.includes('/auth/login') || url.includes('/auth/admin-login') || url.includes('/auth/register');
+};
+
+// Handle cold-start retries and 401 globally
 API.interceptors.response.use(
   res => res,
   err => {
-    const requestUrl = err.config?.url || '';
+    const config = err.config;
+    if (config && isRetryableRequest(err)) {
+      const retryCount = config.__coldStartRetry || 0;
+      if (retryCount < COLD_START_RETRY_DELAYS.length) {
+        config.__coldStartRetry = retryCount + 1;
+        const delay = COLD_START_RETRY_DELAYS[retryCount];
+        return new Promise((resolve, reject) => {
+          setTimeout(() => {
+            API(config).then(resolve, reject);
+          }, delay);
+        });
+      }
+    }
+
+    const requestUrl = config?.url || '';
     const isAuthAttempt =
       requestUrl.includes('/auth/login') ||
       requestUrl.includes('/auth/admin-login') ||
@@ -52,6 +85,10 @@ API.interceptors.response.use(
     return Promise.reject(err);
   }
 );
+
+// Fire-and-forget ping so a sleeping backend starts waking up as soon as the
+// login screen opens (useful on Render's free tier).
+export const warmUpServer = () => API.get('/health').catch(() => {});
 
 // Auth
 export const register = (data) => API.post('/auth/register', data);

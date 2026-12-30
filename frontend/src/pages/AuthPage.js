@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { warmUpServer } from '../services/api';
 import { useNavigate, Link } from 'react-router-dom';
 
 export default function AuthPage() {
@@ -9,6 +10,11 @@ export default function AuthPage() {
   const [error, setError] = useState('');
   const { login, demoUserLogin, register } = useAuth();
   const navigate = useNavigate();
+
+  // Wake a sleeping backend while the user types their credentials.
+  useEffect(() => {
+    warmUpServer();
+  }, []);
 
   const handleDemoLogin = () => {
     setError('');
@@ -33,8 +39,8 @@ export default function AuthPage() {
         showSuccess('Account created! Please log in.');
       }
     } catch (err) {
-      if (!err.response) {
-        setError('Server is offline — click "Try User Demo" below to preview the app.');
+      if (!err.response || [502, 503, 504].includes(err.response.status)) {
+        setError('Could not reach the server. It may still be waking up — please try again in a moment, or click "Try User Demo" below to preview the app.');
       } else {
         setError(err.response?.data?.message || 'Something went wrong');
       }
