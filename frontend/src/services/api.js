@@ -11,8 +11,18 @@ import { DEFAULT_PLANS, DEFAULT_SETTINGS } from '../utils/plans';
 
 const demoResponse = (data) => Promise.resolve({ data });
 
+// Production API base. Vercel preview deployments don't always inherit the
+// REACT_APP_API_URL env var, so fall back to the live backend on Vercel hosts
+// instead of calling relative '/api' on the preview domain (which has no backend).
+const PRODUCTION_API_URL = 'https://tiffinbox-backend-sfpy.onrender.com/api';
+const isVercelHost = typeof window !== 'undefined' && /\.vercel\.app$/i.test(window.location.hostname);
+const configuredApiUrl = process.env.REACT_APP_API_URL;
+const API_BASE_URL = isVercelHost
+  ? (configuredApiUrl && /^https?:\/\//i.test(configuredApiUrl) ? configuredApiUrl : PRODUCTION_API_URL)
+  : (configuredApiUrl || '/api');
+
 const API = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || '/api'
+  baseURL: API_BASE_URL
 });
 
 // Attach token to every request
